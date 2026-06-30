@@ -4,27 +4,7 @@ MCP-сервер, превращающий локальную папку с до
 
 ## Архитектура
 
-```mermaid
-flowchart LR
-    Client["🖥️ MCP Client\n(Claude / Copilot)"]
-    Server["⚙️ MCP Server\n(stdio transport)"]
-    Indexer["📥 Indexer\nload → chunk → embed → store"]
-    Retriever["🔍 Retriever\nBM25 + vector + RRF"]
-    RAG["🧠 Corrective RAG\n(LangGraph)"]
-    Ollama["🤖 Ollama\nLLM + embeddings"]
-    Chroma["🗄️ ChromaDB\nvector store"]
-
-    Client -->|MCP tools| Server
-    Server --> Indexer
-    Server --> Retriever
-    Server --> RAG
-    Indexer --> Ollama
-    Indexer --> Chroma
-    Retriever --> Ollama
-    Retriever --> Chroma
-    RAG --> Retriever
-    RAG --> Ollama
-```
+See [ARCHITECTURE.md](ARCHITECTURE.md) for system diagrams: request flow, RAG graph, hybrid search pipeline, indexing pipeline, and LangGraph state schema.
 
 ## Требования
 
@@ -111,34 +91,6 @@ npm run dev
   "total": 5
 }
 ```
-
-## Corrective RAG Pipeline
-
-```mermaid
-flowchart TD
-    START([🟢 Вопрос пользователя]) --> RW
-
-    RW["🔄 rewriteQuery\nLLM переформулирует запрос\nдля лучшего поиска"]
-    RW --> RT
-
-    RT["🔍 retrieve\nhybridSearch: BM25 + вектор → RRF\nвозвращает top-5 чанков"]
-    RT --> GR
-
-    GR["⚖️ gradeChunks\nLLM оценивает каждый чанк: yes/no\nвсе вызовы параллельно"]
-    GR --> SC
-
-    SC{"🔀 Достаточно\nрелевантных чанков?\nretries исчерпаны?"}
-    SC -->|"✅ да"| GEN
-    SC -->|"🔁 нет"| BQ
-
-    BQ["📣 broadenQuery\nLLM расширяет запрос:\nсинонимы, общие термины\nretryCount++"]
-    BQ --> RT
-
-    GEN["💬 generateAnswer\nLLM формирует ответ\nпо релевантным чанкам"]
-    GEN --> END([🔴 answer + sources])
-```
-
-Если релевантных чанков меньше `MIN_RELEVANT_CHUNKS` — запрос расширяется и поиск повторяется (до `MAX_RETRIEVE_RETRIES` раз). После исчерпания попыток ответ генерируется из лучших доступных чанков.
 
 ## Демо-документы
 
