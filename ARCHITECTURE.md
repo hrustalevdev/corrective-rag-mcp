@@ -30,7 +30,7 @@ flowchart TD
     Hybrid --> BM25["src/retriever/bm25.ts\nMiniSearch BM25+"]
     Hybrid --> Vector
 
-    Graph --> Nodes["src/rag/nodes.ts\ncreateNodes(llm)"]
+    Graph --> Nodes["src/rag/nodes.ts\ncreateNodes(llm, tracker?)"]
     Nodes --> Hybrid
     Nodes --> Ollama["🤖 Ollama\nLLM + embeddings"]
     Vector --> ChromaDB["🗄️ ChromaDB\nvector store"]
