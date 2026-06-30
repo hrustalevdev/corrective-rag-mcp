@@ -17,20 +17,28 @@ npm run format       # Biome format only
 npm run test:index   # Live indexing test against real Ollama + ChromaDB
 ```
 
+## Documentation maintenance
+
+**You MUST update documentation before stopping work on any task.** Outdated docs are worse than no docs — they mislead future agents and developers.
+
+**Ownership rule:** each piece of information lives in exactly one file. All other files link to it. Never duplicate content — add a link with a description instead.
+
+| What changed | What to update |
+|---|---|
+| Added or modified a module | Module table in `CLAUDE.md` + diagram in `ARCHITECTURE.md` if the flow changed |
+| Completed an iteration | `docs/PLAN.md` — mark ✅, fill "Key insights", describe next iteration |
+| Made a non-obvious technical decision | `docs/report/<topic>.md` (create if needed) + link from `docs/PLAN.md` |
+| Changed env vars or config | `README.md` config table only (single source of truth for config) |
+| Added or changed tests | Run `npx vitest run`, update test count in `docs/PLAN.md` iteration summary |
+| Changed system architecture / data flow | `ARCHITECTURE.md` diagrams — do NOT add diagrams or flow descriptions to README or CLAUDE.md |
+| Changed requirements or quick start steps | `README.md` only — do NOT duplicate in CLAUDE.md or PLAN.md |
+| Feature reverted or cancelled | Mark in `docs/PLAN.md` as CANCELLED + update any `docs/report/` file that describes it as active |
+
 ## Architecture
 
 This is a **Node.js/TypeScript MCP server** implementing a Corrective RAG pipeline. It exposes 4 tools to MCP clients (Claude, Copilot, etc.) via stdio transport.
 
-### Request flow
-
-```
-MCP client → src/index.ts (stdio transport)
-           → src/server.ts (registerTool)
-           → src/tools/*.ts (thin handlers)
-               → src/indexer/ (for index_folder / index_status)
-               → src/retriever/ (for find_relevant_docs)
-               → src/rag/ (for ask_question)
-```
+For system diagrams (request flow, RAG graph, hybrid search, indexing pipeline, state schema) — see [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ### Module responsibilities
 
@@ -46,26 +54,12 @@ MCP client → src/index.ts (stdio transport)
 | `src/retriever/bm25.ts` | `BM25Index` class (MiniSearch, BM25+ k=1.5/b=0.75, Unicode tokenizer); singleton `bm25` |
 | `src/retriever/hybrid.ts` | `hybridSearch()` — BM25 + vector in parallel, merged via private `_rrfFusion()` (RRF_K=60) |
 | `src/rag/state.ts` | `Annotation.Root` — LangGraph state with 7 fields |
-| `src/rag/nodes.ts` | `createNodes(llm)` factory — 5 RAG nodes (rewriteQuery, retrieve, gradeChunks, generateAnswer, broadenQuery) |
+| `src/rag/nodes.ts` | `createNodes(llm, tracker?)` factory — 5 RAG nodes (rewriteQuery, retrieve, gradeChunks, generateAnswer, broadenQuery); sends MCP progress notifications |
 | `src/rag/graph.ts` | `StateGraph` assembly; `shouldContinue` router; `createGraph(llm?, tracker?)` per-call |
-| `src/progress/tracker.ts` | `ProgressTracker` — measures embedding batches, sends MCP progress notifications |
+| `src/rag/prompts.ts` | All LLM prompts: rewriteQuery, gradeChunk, generateAnswer, broadenQuery |
+| `src/progress/tracker.ts` | `ProgressTracker` — measures embedding batches + RAG steps; sends MCP progress notifications |
 
-See `docs/PLAN.md` for the full iteration plan and `ARCHITECTURE.md` for detailed diagrams. Detailed observations and decision rationale live in `docs/notes/`.
-
-### External services required at runtime
-
-| Service | Default URL | Purpose |
-|---------|-------------|---------|
-| Ollama | `http://localhost:11434` | LLM inference + embeddings |
-| ChromaDB | `http://localhost:8000` | Vector store (HTTP client only in Node.js) |
-
-**On Mac: use native Ollama, not Docker.** Docker on Mac runs through a Linux VM without Metal/Neural Engine access — embedding throughput is ~16× slower (~384 tok/s vs ~6300 tok/s with native Ollama).
-
-### Configuration
-
-All config comes from env vars, validated at startup in `src/config.ts`. Copy `.env.example` → `.env`.
-
-Required vars: `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `OLLAMA_EMBEDDING_MODEL`, `CHROMA_URL`, `CHROMA_COLLECTION`, `MIN_RELEVANT_CHUNKS`, `MAX_RETRIEVE_RETRIES`.
+See `docs/PLAN.md` for iteration history and current state. `ARCHITECTURE.md` contains Mermaid diagrams (humans/GitHub). Decision rationale lives in `docs/report/`.
 
 ### Code conventions
 
@@ -78,7 +72,7 @@ Required vars: `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `OLLAMA_EMBEDDING_MODEL`, `CHR
 
 ### RAG nodes design
 
-- **`createNodes(llm: ChatOllama)`** — factory, injects LLM; enables unit testing with fake LLM
+- **`createNodes(llm: ChatOllama, tracker?)`** — factory, injects LLM and optional tracker; enables unit testing with fake LLM
 - **`gradeChunks`** — all LLM calls via `Promise.all` (parallel, latency = single call)
 - **`shouldContinue`** — exported (not a `_`-helper) so it can be unit-tested directly
 - **`createGraph(llm?, tracker?)`** — creates graph per call (no singleton); tracker is injected for MCP progress notifications
@@ -86,4 +80,17 @@ Required vars: `OLLAMA_BASE_URL`, `OLLAMA_MODEL`, `OLLAMA_EMBEDDING_MODEL`, `CHR
 
 ### Tests
 
-Tests live in `__tests__/` subdirectories next to their modules (Vitest convention). Currently 60 unit tests across 7 files: `loaders`, `chunker`, `ProgressTracker`, `bm25`, `rag/nodes`, `rag/graph`, `summarizer` — all pure modules with no external dependencies. Integration and e2e tests are planned for Iteration 6.
+Tests live in `__tests__/` subdirectories next to their modules (Vitest convention). Pure modules only — no external dependencies. Run `npx vitest run` to see current results.
+
+## Navigation
+
+| Need | Read |
+|------|------|
+| Requirements (Node.js, Ollama, ChromaDB), quick start, config table, MCP connection | `README.md` |
+| Full project state, iteration history, architectural decisions | `docs/PLAN.md` |
+| ChromaDB 1.0.0 breaking changes | `docs/report/chromadb-1.0.0.md` |
+| LLM / embedding model selection rationale | `docs/report/model-selection.md` |
+| Multilingual prompts, tool description conventions | `docs/report/multilingual-rag.md` |
+| Visual architecture diagrams | `ARCHITECTURE.md` |
+| Original assignment requirements | `docs/TASK.md` |
+
