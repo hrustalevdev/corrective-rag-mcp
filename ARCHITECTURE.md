@@ -1,8 +1,12 @@
-# Architecture
+# Архитектура
 
-Node.js/TypeScript MCP server implementing a Corrective RAG pipeline. Exposes 4 tools to MCP clients (Claude, Copilot, etc.) via stdio transport.
+Node.js/TypeScript MCP-сервер, реализующий пайплайн Corrective RAG. Предоставляет 4 инструмента MCP-клиентам (Claude, Copilot и др.) через stdio transport.
 
-## Request Flow
+Module descriptions and code conventions — in `CLAUDE.md`. Requirements and config — in `README.md`.
+
+## Поток запросов
+
+How an MCP client request is routed through server layers to domain modules and external services.
 
 ```mermaid
 flowchart TD
@@ -33,28 +37,9 @@ flowchart TD
     Vector --> Ollama
 ```
 
-## Module Responsibilities
+## Граф Corrective RAG
 
-| Module | Role |
-|--------|------|
-| `src/index.ts` | Entry point, starts MCP server via StdioServerTransport |
-| `src/server.ts` | Registers 4 MCP tools with Zod schemas and descriptions |
-| `src/config.ts` | Parses all env vars via Zod; single `config` export |
-| `src/tools/` | Thin handlers — call domain modules, format MCP response |
-| `src/indexer/indexer.ts` | Coordinates load→chunk→embed→store; holds in-memory state |
-| `src/indexer/loaders.ts` | Recursive folder scan, reads supported file extensions |
-| `src/indexer/chunker.ts` | `RecursiveCharacterTextSplitter` with language-aware splitting |
-| `src/indexer/summarizer.ts` | Generates one-sentence `domain_summary` from 15 random chunk samples via LLM |
-| `src/retriever/vector.ts` | ChromaDB client + OllamaEmbeddings; singleton, batched at 50 |
-| `src/retriever/bm25.ts` | `BM25Index` (MiniSearch, BM25+ k=1.5/b=0.75, Unicode tokenizer) |
-| `src/retriever/hybrid.ts` | `hybridSearch()` — BM25 + vector in parallel, merged via RRF (k=60) |
-| `src/rag/state.ts` | `Annotation.Root` — LangGraph state definition |
-| `src/rag/nodes.ts` | `createNodes(llm, tracker?)` factory — 5 RAG nodes with progress notifications |
-| `src/rag/graph.ts` | `StateGraph` assembly, `shouldContinue` router; `createGraph(llm?, tracker?)` per-call |
-| `src/rag/prompts.ts` | Prompt templates — EN retrieval queries, responds in user's language |
-| `src/progress/tracker.ts` | `ProgressTracker` — embedding batches + RAG step MCP progress notifications |
-
-## Corrective RAG Graph
+LangGraph state machine inside `ask_question`: nodes, conditional transitions, and retry routing logic.
 
 ```mermaid
 flowchart TD
@@ -70,7 +55,7 @@ flowchart TD
     GEN --> END([END])
 ```
 
-**Routing logic (`shouldContinue`):**
+**Логика роутинга (`shouldContinue`):**
 
 ```mermaid
 flowchart LR
@@ -80,7 +65,9 @@ flowchart LR
     B -->|нет — можно повторить| BRO[broadenQuery]
 ```
 
-## Hybrid Search
+## Гибридный поиск
+
+How BM25 and vector results are merged via RRF fusion in `hybridSearch()`.
 
 ```mermaid
 flowchart LR
@@ -93,7 +80,9 @@ flowchart LR
 
 `fetchK = topK × 2` — каждый ретривер возвращает больше кандидатов, RRF выбирает лучшие.
 
-## Indexing Pipeline
+## Пайплайн индексации
+
+Sequence of operations during `index_folder`: load → chunk → embed (batched at 50) → store.
 
 ```mermaid
 sequenceDiagram
@@ -118,7 +107,9 @@ sequenceDiagram
     Idx-->>Tool: { files, chunks, duration }
 ```
 
-## State Shape (LangGraph)
+## Форма состояния (LangGraph)
+
+`RagState` shape passed between graph nodes; `RelevantChunk` and `HybridResult` are the main data types.
 
 ```mermaid
 classDiagram
@@ -145,20 +136,12 @@ classDiagram
     RagState --> HybridResult : chunks
 ```
 
-## External Services
+## Decision Rationale
 
-| Service | Default URL | Purpose |
-|---------|------------|---------|
-| Ollama | `http://localhost:11434` | LLM inference + embeddings |
-| ChromaDB | `http://localhost:8000` | Vector store (HTTP client only in Node.js) |
+Detailed notes on non-obvious decisions — in `docs/report/`:
 
-**На Mac: нативный Ollama обязателен.** Docker на Mac работает без Metal/Neural Engine — эмбеддинги ~16× медленнее (~384 vs ~6300 tok/s).
-
-## Conventions
-
-- **stdout — священен.** MCP использует stdio transport. Никаких `console.log` в продакшн-коде; только `console.error` для debug.
-- **Node.js built-ins** с префиксом `node:` (`node:fs`, `node:path`).
-- **Приватные хелперы** под `// HELPERS` с `_` префиксом.
-- **Biome:** 2 пробела, одинарные кавычки, точка с запятой, trailing commas, lineWidth 100.
-- **`ProgressTracker`** — новый инстанс на каждый tool call в `server.ts`.
-- **`createGraph(llm?, tracker?)`** — создаётся per-call (нет синглтона); `tracker` инжектируется для MCP progress notifications.
+| File | What it covers |
+|------|---------------|
+| [chromadb-1.0.0.md](docs/report/chromadb-1.0.0.md) | Two breaking changes in ChromaDB 1.0.0 (`path` → `host/port/ssl`, `embeddingFunction: null`) |
+| [model-selection.md](docs/report/model-selection.md) | Why llama3.1:8b (3B models fail at gradeChunks), why bge-m3 (multilingual embeddings), numCtx critical for RAG |
+| [multilingual-rag.md](docs/report/multilingual-rag.md) | Multilingual prompts (EN rewrite → answer in user's language), agent tool description conventions |
