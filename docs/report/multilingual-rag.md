@@ -15,7 +15,12 @@ generateAnswer: получает state.query (русский оригинал) �
 
 Промпты вынесены в отдельный файл `src/rag/prompts.ts`.
 
-## domain_summary как сигнал для агента
+## ~~domain_summary как сигнал для агента~~ (REVERTED in Iteration 5.5)
+
+> **This feature was removed.** After implementation it was found that a LLM call on every
+> indexing run was not justified — the agent does not use `domain_summary` to auto-launch RAG.
+> The module `src/indexer/summarizer.ts` was reverted. The description below is kept for
+> historical context only.
 
 После индексации сэмплируем 15 случайных чанков (по 300 символов) и запрашиваем у LLM одно предложение о тематике базы. Результат хранится в состоянии индексера и возвращается в `index_status` как поле `domain_summary`.
 
