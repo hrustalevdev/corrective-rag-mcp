@@ -8,14 +8,6 @@ import type { RagStateType, RelevantChunk } from './state.js';
 const RETRIEVE_TOP_K = 5;
 
 export function createNodes(llm: ChatOllama, tracker?: ProgressTracker) {
-  async function _callLlm(prompt: string) {
-    if (!tracker) {
-      const result = await llm.invoke(prompt);
-      return { result, durationMs: 0, tokensPerSec: 0 };
-    }
-    return tracker.wrapLlmCall(() => llm.invoke(prompt));
-  }
-
   async function rewriteQuery(state: RagStateType): Promise<Partial<RagStateType>> {
     tracker?.notifyRagStep('Rewriting query...');
     const { result, durationMs, tokensPerSec } = await _callLlm(prompts.rewriteQuery(state.query));
@@ -90,6 +82,15 @@ export function createNodes(llm: ChatOllama, tracker?: ProgressTracker) {
       `Query broadened (${durationMs}ms, ~${tokensPerSec} tok/s): "${rewrittenQuery}"`,
     );
     return { rewrittenQuery, retryCount: state.retryCount + 1 };
+  }
+
+  // HELPERS
+  async function _callLlm(prompt: string) {
+    if (!tracker) {
+      const result = await llm.invoke(prompt);
+      return { result, durationMs: 0, tokensPerSec: 0 };
+    }
+    return tracker.wrapLlmCall(() => llm.invoke(prompt));
   }
 
   return { rewriteQuery, retrieve, gradeChunks, generateAnswer, broadenQuery };
