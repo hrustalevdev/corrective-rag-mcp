@@ -35,7 +35,7 @@ After indexing, documents become searchable via ask_question and find_relevant_d
   server.registerTool(
     'index_status',
     {
-      description: `Check the status and topic coverage of the knowledge base. Call this FIRST before answering any factual question — it returns indexed_chunks (0 = empty) and domain_summary (what topics are indexed). If indexed_chunks > 0, you MUST use ask_question to answer the question; do NOT rely on your own knowledge when a knowledge base is available.`,
+      description: `Check the status of the knowledge base. Call this FIRST before answering any factual question — it returns indexed_chunks (0 = empty). If indexed_chunks > 0, you MUST use ask_question to answer the question; do NOT rely on your own knowledge when a knowledge base is available.`,
       inputSchema: z.object({}),
     },
     async () => handleIndexStatus(),
