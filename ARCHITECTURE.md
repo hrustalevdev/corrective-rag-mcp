@@ -2,11 +2,11 @@
 
 Node.js/TypeScript MCP-сервер, реализующий пайплайн Corrective RAG. Предоставляет 4 инструмента MCP-клиентам (Claude, Copilot и др.) через stdio transport.
 
-Module descriptions and code conventions — in `CLAUDE.md`. Requirements and config — in `README.md`.
+Описания модулей и конвенции кода — в `CLAUDE.md`. Требования и конфигурация — в `README.md`.
 
 ## Поток запросов
 
-How an MCP client request is routed through server layers to domain modules and external services.
+Как запрос MCP-клиента маршрутизируется через слои сервера к доменным модулям и внешним сервисам.
 
 ```mermaid
 flowchart TD
@@ -33,13 +33,13 @@ flowchart TD
     Graph --> Nodes["src/rag/nodes.ts\ncreateNodes(llm, tracker?)"]
     Nodes --> Hybrid
     Nodes --> Ollama["🤖 Ollama\nLLM + embeddings"]
-    Vector --> ChromaDB["🗄️ ChromaDB\nvector store"]
+    Vector --> ChromaDB["🗄️ ChromaDB\nвекторное хранилище"]
     Vector --> Ollama
 ```
 
 ## Граф Corrective RAG
 
-LangGraph state machine inside `ask_question`: nodes, conditional transitions, and retry routing logic.
+Конечный автомат LangGraph внутри `ask_question`: узлы, условные переходы и логика роутинга повторных попыток.
 
 ```mermaid
 flowchart TD
@@ -67,7 +67,7 @@ flowchart LR
 
 ## Гибридный поиск
 
-How BM25 and vector results are merged via RRF fusion in `hybridSearch()`.
+Как результаты BM25 и векторного поиска объединяются через RRF fusion в `hybridSearch()`.
 
 ```mermaid
 flowchart LR
@@ -75,14 +75,14 @@ flowchart LR
     Q --> VEC["ChromaDB\nOllamaEmbeddings\nbge-m3"]
     BM25 -->|"top fetchK"| RRF["RRF Fusion\n1/(k+rank), k=60"]
     VEC -->|"top fetchK"| RRF
-    RRF -->|"top K"| OUT[ranked chunks]
+    RRF -->|"top K"| OUT[ранжированные чанки]
 ```
 
 `fetchK = topK × 2` — каждый ретривер возвращает больше кандидатов, RRF выбирает лучшие.
 
 ## Пайплайн индексации
 
-Sequence of operations during `index_folder`: load → chunk → embed (batched at 50) → store.
+Последовательность операций во время `index_folder`: load → chunk → embed (батчами по 50) → store.
 
 ```mermaid
 sequenceDiagram
@@ -109,7 +109,7 @@ sequenceDiagram
 
 ## Форма состояния (LangGraph)
 
-`RagState` shape passed between graph nodes; `RelevantChunk` and `HybridResult` are the main data types.
+Форма `RagState`, передаваемая между узлами графа; `RelevantChunk` и `HybridResult` — основные типы данных.
 
 ```mermaid
 classDiagram
@@ -136,12 +136,12 @@ classDiagram
     RagState --> HybridResult : chunks
 ```
 
-## Decision Rationale
+## Обоснование решений
 
-Detailed notes on non-obvious decisions — in `docs/report/`:
+Подробные заметки о неочевидных решениях — в `docs/report/`:
 
-| File | What it covers |
+| Файл | Что описывает |
 |------|---------------|
-| [chromadb-1.0.0.md](docs/report/chromadb-1.0.0.md) | Two breaking changes in ChromaDB 1.0.0 (`path` → `host/port/ssl`, `embeddingFunction: null`) |
-| [model-selection.md](docs/report/model-selection.md) | Why llama3.1:8b (3B models fail at gradeChunks), why bge-m3 (multilingual embeddings), numCtx critical for RAG |
-| [multilingual-rag.md](docs/report/multilingual-rag.md) | Multilingual prompts (EN rewrite → answer in user's language), agent tool description conventions |
+| [chromadb-1.0.0.md](docs/report/chromadb-1.0.0.md) | Два breaking changes в ChromaDB 1.0.0 (`path` → `host/port/ssl`, `embeddingFunction: null`) |
+| [model-selection.md](docs/report/model-selection.md) | Почему llama3.1:8b (3B-модели не справляются с gradeChunks), почему bge-m3 (мультиязычные эмбеддинги), почему numCtx критичен для RAG |
+| [multilingual-rag.md](docs/report/multilingual-rag.md) | Мультиязычные промпты (переформулировка на EN → ответ на языке пользователя), конвенции описаний инструментов для агента |

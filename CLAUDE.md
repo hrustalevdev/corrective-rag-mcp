@@ -1,96 +1,95 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Этот файл содержит инструкции для Claude Code (claude.ai/code) при работе с кодом в этом репозитории.
 
-## Commands
+## Команды
 
 ```bash
-npm run dev          # Run MCP server in MCP Inspector (requires .env file)
-npm run build        # Compile TypeScript → dist/
-npm run start        # Run compiled server (requires .env file)
-npm run test         # Run all tests (vitest watch mode)
-npx vitest run       # Run all tests once
-npx vitest run src/indexer/__tests__/chunker.test.ts  # Run a single test file
-npm run check        # Biome lint + format (writes fixes)
-npm run lint         # Biome lint only
-npm run format       # Biome format only
-npm run test:index   # Live indexing test against real Ollama + ChromaDB
+npm run dev          # Запустить MCP-сервер в MCP Inspector (требует .env файл)
+npm run build        # Скомпилировать TypeScript → dist/
+npm run start        # Запустить скомпилированный сервер (требует .env файл)
+npm run test         # Запустить все тесты (vitest watch mode)
+npx vitest run       # Запустить все тесты один раз
+npx vitest run src/indexer/__tests__/chunker.test.ts  # Запустить один тестовый файл
+npm run check        # Biome lint + format (применяет исправления)
+npm run lint         # Только Biome lint
+npm run format       # Только Biome format
+npm run test:index   # Живой тест индексации против реальных Ollama + ChromaDB
 ```
 
-## Documentation maintenance
+## Поддержка документации
 
-**You MUST update documentation before stopping work on any task.** Outdated docs are worse than no docs — they mislead future agents and developers.
+**Вы ОБЯЗАНЫ обновлять документацию перед завершением любой задачи.** Устаревшая документация хуже, чем её отсутствие — она вводит в заблуждение будущих агентов и разработчиков.
 
-**Ownership rule:** each piece of information lives in exactly one file. All other files link to it. Never duplicate content — add a link with a description instead.
+**Правило владения:** каждый факт должен жить ровно в одном файле. Все остальные файлы ссылаются на него. Никогда не дублируйте контент — вместо этого добавляйте ссылку с описанием.
 
-| What changed | What to update |
+| Что изменилось | Что обновить |
 |---|---|
-| Added or modified a module | Module table in `CLAUDE.md` + diagram in `ARCHITECTURE.md` if the flow changed |
-| Completed an iteration | `docs/PLAN.md` — mark ✅, fill "Key insights", describe next iteration |
-| Made a non-obvious technical decision | `docs/report/<topic>.md` (create if needed) + link from `docs/PLAN.md` |
-| Changed env vars or config | `README.md` config table only (single source of truth for config) |
-| Added or changed tests | Run `npx vitest run`, update test count in `docs/PLAN.md` iteration summary |
-| Changed system architecture / data flow | `ARCHITECTURE.md` diagrams — do NOT add diagrams or flow descriptions to README or CLAUDE.md |
-| Changed requirements or quick start steps | `README.md` only — do NOT duplicate in CLAUDE.md or PLAN.md |
-| Feature reverted or cancelled | Mark in `docs/PLAN.md` as CANCELLED + update any `docs/report/` file that describes it as active |
+| Добавлен или изменён модуль | Таблица модулей в `CLAUDE.md` + диаграмма в `ARCHITECTURE.md`, если изменился поток |
+| Завершена итерация | `docs/PLAN.md` — отметить ✅, заполнить «Ключевые выводы», описать следующую итерацию |
+| Принято неочевидное техническое решение | `docs/report/<topic>.md` (создать при необходимости) + ссылка из `docs/PLAN.md` |
+| Изменены переменные окружения или конфиг | Только таблица конфигурации в `README.md` (единственный источник истины для конфига) |
+| Добавлены или изменены тесты | Запустить `npx vitest run`, обновить счётчик тестов в сводке итерации `docs/PLAN.md` |
+| Изменена архитектура системы / поток данных | Диаграммы в `ARCHITECTURE.md` — НЕ добавлять диаграммы или описания потоков в README или CLAUDE.md |
+| Изменены требования или шаги быстрого старта | Только `README.md` — НЕ дублировать в CLAUDE.md или PLAN.md |
+| Функциональность отменена или откачена | Отметить в `docs/PLAN.md` как CANCELLED + обновить файлы `docs/report/`, описывающие её как активную |
 
-## Architecture
+## Архитектура
 
-This is a **Node.js/TypeScript MCP server** implementing a Corrective RAG pipeline. It exposes 4 tools to MCP clients (Claude, Copilot, etc.) via stdio transport.
+Это **MCP-сервер на Node.js/TypeScript**, реализующий пайплайн Corrective RAG. Он предоставляет 4 инструмента MCP-клиентам (Claude, Copilot и др.) через stdio transport.
 
-For system diagrams (request flow, RAG graph, hybrid search, indexing pipeline, state schema) — see [ARCHITECTURE.md](ARCHITECTURE.md).
+Системные диаграммы (поток запросов, граф RAG, гибридный поиск, пайплайн индексации, схема состояния) — см. [ARCHITECTURE.md](ARCHITECTURE.md).
 
-### Module responsibilities
+### Ответственность модулей
 
-| Module | Role |
+| Модуль | Роль |
 |--------|------|
-| `src/server.ts` | Registers all 4 MCP tools with descriptions + Zod input schemas |
-| `src/config.ts` | Parses all config from env vars via Zod; single `config` export |
-| `src/tools/` | Thin handlers — call domain modules, format MCP response |
-| `src/indexer/indexer.ts` | Coordinates load→chunk→embed→store; holds in-memory state |
-| `src/indexer/loaders.ts` | Recursive folder scan, reads supported file extensions |
-| `src/indexer/chunker.ts` | `RecursiveCharacterTextSplitter` with language-aware splitting |
-| `src/retriever/vector.ts` | ChromaDB client + OllamaEmbeddings; singleton instances, batched at 50 |
-| `src/retriever/bm25.ts` | `BM25Index` class (MiniSearch, BM25+ k=1.5/b=0.75, Unicode tokenizer); singleton `bm25` |
-| `src/retriever/hybrid.ts` | `hybridSearch()` — BM25 + vector in parallel, merged via private `_rrfFusion()` (RRF_K=60) |
-| `src/rag/state.ts` | `Annotation.Root` — LangGraph state with 7 fields |
-| `src/rag/nodes.ts` | `createNodes(llm, tracker?)` factory — 5 RAG nodes (rewriteQuery, retrieve, gradeChunks, generateAnswer, broadenQuery); sends MCP progress notifications |
-| `src/rag/graph.ts` | `StateGraph` assembly; `shouldContinue` router; `createGraph(llm?, tracker?)` per-call |
-| `src/rag/prompts.ts` | All LLM prompts: rewriteQuery, gradeChunk, generateAnswer, broadenQuery |
-| `src/progress/tracker.ts` | `ProgressTracker` — measures embedding batches + RAG steps; sends MCP progress notifications |
+| `src/server.ts` | Регистрирует все 4 MCP-инструмента с описаниями + Zod-схемами входных данных |
+| `src/config.ts` | Парсит весь конфиг из переменных окружения через Zod; единственный экспорт `config` |
+| `src/tools/` | Тонкие обработчики — вызывают доменные модули, форматируют MCP-ответ |
+| `src/indexer/indexer.ts` | Координирует load→chunk→embed→store; хранит состояние в памяти |
+| `src/indexer/loaders.ts` | Рекурсивный обход папки, чтение поддерживаемых расширений файлов |
+| `src/indexer/chunker.ts` | `RecursiveCharacterTextSplitter` с учитывающим язык разбиением |
+| `src/retriever/vector.ts` | Клиент ChromaDB + OllamaEmbeddings; singleton-инстансы, батчи по 50 |
+| `src/retriever/bm25.ts` | Класс `BM25Index` (MiniSearch, BM25+ k=1.5/b=0.75, Unicode-токенайзер); singleton `bm25` |
+| `src/retriever/hybrid.ts` | `hybridSearch()` — BM25 + vector параллельно, объединение через приватный `_rrfFusion()` (RRF_K=60) |
+| `src/rag/state.ts` | `Annotation.Root` — состояние LangGraph с 7 полями |
+| `src/rag/nodes.ts` | Фабрика `createNodes(llm, tracker?)` — 5 узлов RAG (rewriteQuery, retrieve, gradeChunks, generateAnswer, broadenQuery); отправляет MCP progress notifications |
+| `src/rag/graph.ts` | Сборка `StateGraph`; роутер `shouldContinue`; `createGraph(llm?, tracker?)` на каждый вызов |
+| `src/rag/prompts.ts` | Все промпты LLM: rewriteQuery, gradeChunk, generateAnswer, broadenQuery |
+| `src/progress/tracker.ts` | `ProgressTracker` — измеряет батчи эмбеддингов + шаги RAG; отправляет MCP progress notifications |
 
-See `docs/PLAN.md` for iteration history and current state. `ARCHITECTURE.md` contains Mermaid diagrams (humans/GitHub). Decision rationale lives in `docs/report/`.
+История итераций и текущее состояние — в `docs/PLAN.md`. `ARCHITECTURE.md` содержит Mermaid-диаграммы (для людей/GitHub). Обоснование решений — в `docs/report/`.
 
-### Code conventions
+### Конвенции кода
 
-- **stdout is sacred** — MCP uses stdio transport. Never `console.log` in production code; use `console.error` for debug output (goes to stderr, visible in MCP Inspector).
-- **Node.js built-ins** use `node:` prefix (`node:fs`, `node:path`).
-- **Private helpers** go under a `// HELPERS` comment with `_` prefix (e.g. `_getClient()`).
-- **Biome** enforces style: 2-space indent, single quotes, semicolons, trailing commas, line width 100. Run `npm run check` before committing.
-- **`ProgressTracker`** — create one instance per tool call in `server.ts`, pass it down the call chain. Per-call lifecycle means no reset needed.
-- **MCP SDK**: use `server.registerTool()` (v2 API). The older `server.tool()` is deprecated and triggers warnings in MCP Inspector.
+- **stdout свят** — MCP использует stdio transport. Никогда не используйте `console.log` в продакшн-коде; используйте `console.error` для отладочного вывода (идёт в stderr, виден в MCP Inspector).
+- **Встроенные модули Node.js** используются с префиксом `node:` (`node:fs`, `node:path`).
+- **Приватные хелперы** размещаются под комментарием `// HELPERS` с префиксом `_` (например, `_getClient()`).
+- **Biome** обеспечивает единый стиль: отступ 2 пробела, одинарные кавычки, точки с запятой, висячие запятые, ширина строки 100. Запускайте `npm run check` перед коммитом.
+- **`ProgressTracker`** — создавайте один инстанс на вызов инструмента в `server.ts`, передавайте вниз по цепочке вызовов. Жизненный цикл на вызов означает, что сброс не нужен.
+- **MCP SDK**: используйте `server.registerTool()` (v2 API). Устаревший `server.tool()` вызывает предупреждения в MCP Inspector.
 
-### RAG nodes design
+### Дизайн узлов RAG
 
-- **`createNodes(llm: ChatOllama, tracker?)`** — factory, injects LLM and optional tracker; enables unit testing with fake LLM
-- **`gradeChunks`** — all LLM calls via `Promise.all` (parallel, latency = single call)
-- **`shouldContinue`** — exported (not a `_`-helper) so it can be unit-tested directly
-- **`createGraph(llm?, tracker?)`** — creates graph per call (no singleton); tracker is injected for MCP progress notifications
-- Prompts in **English** — llama3.1:8b follows EN instructions reliably; understands Russian content and responds in the user's query language
+- **`createNodes(llm: ChatOllama, tracker?)`** — фабрика, инжектирует LLM и опциональный tracker; позволяет юнит-тестировать с фейковой LLM
+- **`gradeChunks`** — все вызовы LLM через `Promise.all` (параллельно, задержка равна задержке одного вызова)
+- **`shouldContinue`** — экспортируется (не `_`-хелпер), чтобы можно было юнит-тестировать напрямую
+- **`createGraph(llm?, tracker?)`** — создаёт граф на каждый вызов (без singleton); tracker инжектируется для MCP progress notifications
+- Промпты на **английском** — llama3.1:8b надёжно следует инструкциям на английском; понимает русскоязычный контент и отвечает на языке запроса пользователя
 
-### Tests
+### Тесты
 
-Tests live in `__tests__/` subdirectories next to their modules (Vitest convention). Pure modules only — no external dependencies. Run `npx vitest run` to see current results.
+Тесты живут в подпапках `__tests__/` рядом со своими модулями (конвенция Vitest). Только чистые модули — без внешних зависимостей. Запустите `npx vitest run`, чтобы увидеть текущие результаты.
 
-## Navigation
+## Навигация
 
-| Need | Read |
+| Нужно | Читать |
 |------|------|
-| Requirements (Node.js, Ollama, ChromaDB), quick start, config table, MCP connection | `README.md` |
-| Full project state, iteration history, architectural decisions | `docs/PLAN.md` |
-| ChromaDB 1.0.0 breaking changes | `docs/report/chromadb-1.0.0.md` |
-| LLM / embedding model selection rationale | `docs/report/model-selection.md` |
-| Multilingual prompts, tool description conventions | `docs/report/multilingual-rag.md` |
-| Visual architecture diagrams | `ARCHITECTURE.md` |
-| Original assignment requirements | `docs/TASK.md` |
-
+| Требования (Node.js, Ollama, ChromaDB), быстрый старт, таблица конфигурации, подключение MCP | `README.md` |
+| Полное состояние проекта, история итераций, архитектурные решения | `docs/PLAN.md` |
+| Breaking changes ChromaDB 1.0.0 | `docs/report/chromadb-1.0.0.md` |
+| Обоснование выбора LLM / модели эмбеддингов | `docs/report/model-selection.md` |
+| Мультиязычные промпты, конвенции описаний инструментов | `docs/report/multilingual-rag.md` |
+| Визуальные архитектурные диаграммы | `ARCHITECTURE.md` |
+| Исходные требования задания | `docs/TASK.md` |
