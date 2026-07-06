@@ -88,4 +88,59 @@ describe('ProgressTracker', () => {
       spy.mockRestore();
     });
   });
+
+  describe('wrapLlmCall', () => {
+    it('returns the wrapped function result', async () => {
+      const tracker = new ProgressTracker();
+      const fakeResult = { content: 'hello' };
+      const fn = vi.fn().mockResolvedValue(fakeResult);
+      const { result } = await tracker.wrapLlmCall(fn);
+      expect(result).toBe(fakeResult);
+    });
+
+    it('computes tokensPerSec from Ollama response_metadata', async () => {
+      const tracker = new ProgressTracker();
+      const fakeResult = {
+        content: 'hello',
+        response_metadata: {
+          eval_count: 100,
+          eval_duration: 500_000_000, // 0.5 s in nanoseconds
+        },
+      };
+      const { tokensPerSec } = await tracker.wrapLlmCall(vi.fn().mockResolvedValue(fakeResult));
+      expect(tokensPerSec).toBe(200); // 100 / 0.5
+    });
+
+    it('returns tokensPerSec 0 when response_metadata is absent', async () => {
+      const tracker = new ProgressTracker();
+      const { tokensPerSec } = await tracker.wrapLlmCall(
+        vi.fn().mockResolvedValue({ content: 'hello' }),
+      );
+      expect(tokensPerSec).toBe(0);
+    });
+  });
+
+  describe('notifyRagStep', () => {
+    it('logs the message to stderr', () => {
+      const tracker = new ProgressTracker();
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      tracker.notifyRagStep('Rewriting query...');
+      expect(spy).toHaveBeenCalledWith(expect.stringContaining('Rewriting query...'));
+      spy.mockRestore();
+    });
+
+    it('sends MCP notification when progressToken is present', () => {
+      const sendNotification = vi.fn().mockResolvedValue(undefined);
+      const ctx = { _meta: { progressToken: 'tok42' }, sendNotification };
+      const tracker = new ProgressTracker(ctx);
+      const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      tracker.notifyRagStep('Grading 5 chunks...');
+      expect(sendNotification).toHaveBeenCalledOnce();
+      const notification = sendNotification.mock.calls[0][0];
+      expect(notification.params.message).toBe('Grading 5 chunks...');
+      expect(notification.params.progress).toBe(1);
+      expect(notification.params.total).toBeUndefined();
+      spy.mockRestore();
+    });
+  });
 });

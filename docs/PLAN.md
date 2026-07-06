@@ -1,97 +1,103 @@
 # Corrective RAG MCP — Living Implementation Plan
 
-> **Для агентов:** Читай этот файл в начале каждой итерации. Он содержит полное состояние проекта, что сделано и что делать дальше. После завершения итерации — обнови этот файл.
+> **For agents:** Read this file at the start of each iteration. It contains the full project state, what has been done, and what to do next. After completing an iteration — update this file.
 
 ---
 
-## Цель проекта
+## Project Goal
 
-MCP-сервер на Node.js/TypeScript, который превращает локальную папку с документами в поисковую базу знаний. Использует Corrective RAG (LangGraph) с локальной LLM через Ollama.
+An MCP server in Node.js/TypeScript that turns a local folder of documents into a searchable knowledge base. Uses Corrective RAG (LangGraph) with a local LLM via Ollama.
 
-## Стек технологий
+## Tech Stack
 
-| Роль | Технология |
+| Role | Technology |
 |------|-----------|
-| MCP сервер | `@modelcontextprotocol/sdk` (TypeScript SDK, stdio transport) |
-| Граф / оркестрация | `@langchain/langgraph` |
+| MCP server | `@modelcontextprotocol/sdk` (TypeScript SDK, stdio transport) |
+| Graph / orchestration | `@langchain/langgraph` |
 | LLM (Ollama) | `@langchain/ollama` |
-| Векторное хранилище | `chromadb` клиент → ChromaDB сервис в Docker |
-| BM25 | `MiniSearch` (BM25+, Unicode-токенайзер) |
-| Тесты | `vitest` |
+| Vector store | `chromadb` client → ChromaDB service in Docker |
+| BM25 | `MiniSearch` (BM25+, Unicode tokenizer) |
+| Tests | `vitest` |
 | Docker | Dockerfile + docker-compose.yml (server + chromadb + ollama) |
 
-## Структура файлов (финальная)
+## File Structure (final)
 
 ```
 corrective-rag-mcp/
 ├── src/
-│   ├── index.ts              ← точка входа, запуск MCP сервера
-│   ├── server.ts             ← регистрация 4 инструментов
-│   ├── config.ts             ← конфиг из env-переменных
+│   ├── index.ts              ← entry point, starts MCP server
+│   ├── server.ts             ← registers 4 tools
+│   ├── config.ts             ← config from env vars
 │   ├── tools/
 │   │   ├── index-folder.ts
 │   │   ├── ask-question.ts
 │   │   ├── find-relevant.ts
 │   │   └── index-status.ts
 │   ├── indexer/
-│   │   ├── indexer.ts        ← координирует индексацию, хранит статус
-│   │   ├── loaders.ts        ← загрузка файлов по расширению
-│   │   ├── chunker.ts        ← разбивка на чанки (текст/код)
-│   │   └── summarizer.ts     ← LLM-генерация domain_summary по сэмплу чанков
+│   │   ├── indexer.ts        ← coordinates indexing, holds state
+│   │   ├── loaders.ts        ← file loading by extension
+│   │   └── chunker.ts        ← text/code chunking
 │   ├── retriever/
-│   │   ├── hybrid.ts         ← гибридный поиск + RRF fusion
-│   │   ├── bm25.ts           ← BM25 ретривер
-│   │   └── vector.ts         ← векторный ретривер (ChromaDB)
+│   │   ├── hybrid.ts         ← hybrid search + RRF fusion
+│   │   ├── bm25.ts           ← BM25 retriever
+│   │   └── vector.ts         ← vector retriever (ChromaDB)
 │   └── rag/
 │       ├── state.ts          ← LangGraph state (Annotation.Root)
-│       ├── nodes.ts          ← узлы графа
-│       ├── graph.ts          ← сборка графа, экспорт createGraph()
-│       └── prompts.ts        ← промпты (мультиязычные: EN-запрос → ответ на языке пользователя)
-├── sample_docs/              ← демо-документы (фэнтезийная игра)
-│   ├── docs/     ← .md файлы
-│   ├── notes/    ← .txt файлы
-│   ├── config/   ← .yaml, .json файлы
-│   └── src/      ← .js, .ts, .py файлы
+│       ├── nodes.ts          ← graph nodes
+│       ├── graph.ts          ← graph assembly, exports createGraph()
+│       └── prompts.ts        ← prompts (EN queries → answer in user's language)
+├── sample_docs/              ← demo documents (fantasy game)
+│   ├── docs/     ← .md files
+│   ├── notes/    ← .txt files
+│   ├── config/   ← .yaml, .json files
+│   └── src/      ← .js, .ts, .py files
+├── docs/
+│   ├── PLAN.md               ← this file
+│   ├── TASK.md               ← original assignment
+│   └── report/               ← raw material for REPORT.md
+│       ├── chromadb-1.0.0.md
+│       ├── model-selection.md
+│       └── multilingual-rag.md
 ├── docker-compose.yml
 ├── Dockerfile
 ├── .env.example
-├── mcp-config-example.json   ← пример конфига для подключения в VSCode Copilot
+├── mcp-config-example.json   ← example config for VSCode Copilot
 ├── README.md
 ├── ARCHITECTURE.md
 └── REPORT.md
 ```
 
-## 4 MCP инструмента
+## 4 MCP Tools
 
-| Инструмент | Описание |
-|-----------|---------|
-| `index_folder` | Сканирует папку, разбивает на чанки, создаёт эмбеддинги, сохраняет в ChromaDB |
-| `ask_question` | Запускает полный Corrective RAG граф (LangGraph), возвращает ответ + источники |
-| `find_relevant_docs` | Гибридный поиск BM25 + vector + RRF, возвращает чанки без генерации |
-| `index_status` | Статистика: кол-во файлов, чанков, время последней индексации |
+| Tool | Description |
+|------|-------------|
+| `index_folder` | Scans folder, chunks documents, creates embeddings, stores in ChromaDB |
+| `ask_question` | Runs full Corrective RAG graph (LangGraph), returns answer + sources |
+| `find_relevant_docs` | Hybrid BM25 + vector + RRF search, returns chunks without generation |
+| `index_status` | Statistics: file count, chunk count, last indexing time |
 
-## LangGraph граф (Corrective RAG)
+## LangGraph Graph (Corrective RAG)
 
 ```
 User Query
-  → rewrite_query (LLM переформулирует запрос)
+  → rewrite_query (LLM reformulates query)
   → retrieve (BM25 + vector + RRF)
-  → grade_chunks (LLM оценивает каждый чанк: relevant/irrelevant)
-  → [если достаточно релевантных] → generate_answer → DONE
-  → [если мало релевантных, retry < 2] → broaden_query → retrieve → ...
-  → [retry >= 2] → generate_answer с тем что есть → DONE
+  → grade_chunks (LLM grades each chunk: relevant/irrelevant)
+  → [enough relevant] → generate_answer → DONE
+  → [too few relevant, retry < 2] → broaden_query → retrieve → ...
+  → [retry >= 2] → generate_answer with best available → DONE
 ```
 
-## Конфигурация (env-переменные)
+## Configuration (env vars)
 
 ```
-OLLAMA_BASE_URL=http://localhost:11434  (или http://ollama:11434 в Docker)
-OLLAMA_MODEL=llama3.1:8b               (рекомендуется ≥7B; 3B-модели не справляются с grading)
-OLLAMA_EMBEDDING_MODEL=bge-m3           (мультиязычная; nomic-embed-text не поддерживает кириллицу)
-OLLAMA_TEMPERATURE=0                    (детерминированные ответы)
-OLLAMA_NUM_CTX=8192                     (критично для RAG: дефолт 2048 не вмещает 5 чанков + промпт)
-OLLAMA_NUM_PREDICT=1024                 (максимальная длина ответа)
-CHROMA_URL=http://localhost:8000        (или http://chromadb:8000 в Docker)
+OLLAMA_BASE_URL=http://localhost:11434  (or http://ollama:11434 in Docker)
+OLLAMA_MODEL=llama3.1:8b               (recommended ≥7B; 3B models fail at grading)
+OLLAMA_EMBEDDING_MODEL=bge-m3           (multilingual; nomic-embed-text doesn't support Cyrillic)
+OLLAMA_TEMPERATURE=0                    (deterministic answers)
+OLLAMA_NUM_CTX=8192                     (critical for RAG: default 2048 can't fit 5 chunks + prompt)
+OLLAMA_NUM_PREDICT=1024                 (max answer length)
+CHROMA_URL=http://localhost:8000        (or http://chromadb:8000 in Docker)
 CHROMA_COLLECTION=rag_documents
 MIN_RELEVANT_CHUNKS=2
 MAX_RETRIEVE_RETRIES=2
@@ -99,302 +105,287 @@ MAX_RETRIEVE_RETRIES=2
 
 ---
 
-## Итерации
+## Iterations
 
-### ✅ Итерация 0: Анализ и планирование
-Статус: **ЗАВЕРШЕНА**
-- Проект пустой, `src/index.ts` содержит заглушку
-- `sample_docs/` содержит демо-документы (фэнтезийная игра)
-- Создан этот план
+### ✅ Iteration 0: Analysis and Planning
+Status: **DONE**
+- Project was empty, `src/index.ts` contained a stub
+- `sample_docs/` contains demo documents (fantasy game)
+- This plan was created
 
 ---
 
-### ✅ Итерация 1: Scaffolding + MCP скелет
+### ✅ Iteration 1: Scaffolding + MCP skeleton
 
-**Цель:** MCP сервер стартует, 4 инструмента видны в MCP Inspector, возвращают заглушки.
+**Goal:** MCP server starts, 4 tools visible in MCP Inspector, return stubs.
 
-**Статус:** ЗАВЕРШЕНА
+**Status:** DONE
 
-**Что сделано:**
-- `package.json` обновлён: scripts `build/start/dev/test`, зависимости установлены
+**What was done:**
+- `package.json` updated: scripts `build/start/dev/test`, dependencies installed
 - `tsconfig.json`: target ES2022, module commonjs, strict
-- `src/config.ts` — конфиг из env (Ollama URL/model, Chroma URL, RAG параметры)
-- `src/server.ts` — McpServer с 4 инструментами через `registerTool` (v2 API), подробные descriptions на английском
-- `src/index.ts` — запуск через StdioServerTransport (без лишних console.log в stdout)
-- `src/tools/index-folder.ts` — заглушка
-- `src/tools/ask-question.ts` — заглушка
-- `src/tools/find-relevant.ts` — заглушка
-- `src/tools/index-status.ts` — заглушка
+- `src/config.ts` — config from env (Ollama URL/model, Chroma URL, RAG params)
+- `src/server.ts` — McpServer with 4 tools via `registerTool` (v2 API), detailed English descriptions
+- `src/index.ts` — started via StdioServerTransport (no console.log to stdout)
+- `src/tools/index-folder.ts` — stub
+- `src/tools/ask-question.ts` — stub
+- `src/tools/find-relevant.ts` — stub
+- `src/tools/index-status.ts` — stub
 
-**Установленные зависимости:**
+**Installed dependencies:**
 ```
 @modelcontextprotocol/sdk@^1.29.0  zod@^4.4.3
 tsx@^4.22.4  vitest@^4.1.9  @types/node@^26.0.0  typescript@^5.5.3
 @modelcontextprotocol/inspector@^0.22.0
 ```
 
-**Важные выводы (для следующего агента):**
-- MCP SDK v2: использовать `server.registerTool(name, { description, inputSchema: z.object({...}) }, callback)`. Метод `server.tool()` — deprecated, инспектор показывает предупреждение.
-- Транспорт stdio: stdout строго для JSON-RPC. Любой `console.log` в stdout ломает протокол. Для отладки — только `console.error` (пишет в stderr, видно в инспекторе).
-- MCP Inspector v0.22.0: хранит настройки подключения в localStorage браузера. При проблемах — чистить localStorage / открывать в incognito. Запуск: `npm run dev` → открыть URL из вывода в браузере → Transport=STDIO, Command=tsx, Arguments=src/index.ts.
-- Имя сервера `rag-knowledge-base` (не `corrective-rag-mcp`) — описывает что делает, а не как реализован.
-- Descriptions инструментов — на английском (агенты Copilot/Claude лучше работают с английским).
+**Key insights:**
+- MCP SDK v2: use `server.registerTool(name, { description, inputSchema: z.object({...}) }, callback)`. The `server.tool()` method is deprecated and shows a warning in Inspector.
+- stdio transport: stdout is strictly for JSON-RPC. Any `console.log` to stdout breaks the protocol. Use only `console.error` for debug (writes to stderr, visible in Inspector).
+- MCP Inspector v0.22.0: stores connection settings in browser localStorage. On issues — clear localStorage / open in incognito. Launch: `npm run dev` → open URL from output in browser → Transport=STDIO, Command=tsx, Arguments=src/index.ts.
+- Server name `rag-knowledge-base` (not `corrective-rag-mcp`) — describes what it does, not how it's implemented.
+- Tool descriptions in English — Copilot/Claude agents work better with English.
 
-**Проверено:** `npm run build` — чистая сборка. MCP Inspector: все 4 инструмента видны, `index_status` вызывается успешно.
-
-**Запуск для разработки:** `npm run dev`
+**Verified:** `npm run build` — clean build. MCP Inspector: all 4 tools visible, `index_status` calls successfully.
 
 ---
 
-### ✅ Итерация 2: Индексер документов
+### ✅ Iteration 2: Document Indexer
 
-**Цель:** `index_folder` и `index_status` работают полностью.
+**Goal:** `index_folder` and `index_status` fully working.
 
-**Статус:** ЗАВЕРШЕНА
+**Status:** DONE
 
-**Что сделано:**
-- `src/indexer/loaders.ts` — рекурсивный обход папки, чтение файлов по расширению (.md/.txt/.py/.js/.ts/.json/.yaml)
-- `src/indexer/chunker.ts` — `RecursiveCharacterTextSplitter` с `fromLanguage` для markdown/js/python; `.ts` → `'js'` (TypeScript нет в списке поддерживаемых, JS-разделители совместимы)
-- `src/indexer/indexer.ts` — координация load→chunk→embed→store; статус в памяти; `indexedChunks[]` для BM25 в Итерации 3
-- `src/retriever/vector.ts` — ChromaDB клиент + `OllamaEmbeddings`; батчинг по 50 чанков; `resetCollection()` при переиндексации
-- Обновлён `src/tools/index-folder.ts`
-- Обновлён `src/tools/index-status.ts`
+**What was done:**
+- `src/indexer/loaders.ts` — recursive folder traversal, file reading by extension (.md/.txt/.py/.js/.ts/.json/.yaml)
+- `src/indexer/chunker.ts` — `RecursiveCharacterTextSplitter` with `fromLanguage` for markdown/js/python; `.ts` → `'js'` (TypeScript not in supported list, JS splitters are compatible)
+- `src/indexer/indexer.ts` — coordinates load→chunk→embed→store; in-memory status; `indexedChunks[]` for BM25 in Iteration 3
+- `src/retriever/vector.ts` — ChromaDB client + `OllamaEmbeddings`; batching at 50 chunks; `resetCollection()` on re-indexing
+- Updated `src/tools/index-folder.ts`
+- Updated `src/tools/index-status.ts`
 
-**Установленные зависимости:**
+**Installed dependencies:**
 ```
 @langchain/core @langchain/textsplitters @langchain/ollama chromadb
 ```
 
-**Важные выводы (для следующего агента):**
-- `@langchain/textsplitters` v1.0.1 не поддерживает `'ts'` как язык в `fromLanguage()`. Решение: `.ts` файлы чанкуются как `'js'` — разделители совместимы, для наших целей некритично.
-- Для работы `index_folder` нужны запущенные сервисы: ChromaDB (`http://localhost:8000`) и Ollama (`http://localhost:11434`) с моделью `nomic-embed-text`.
-- `indexedChunks` экспортируется из `indexer.ts` как in-memory массив — BM25Retriever в Итерации 3 будет работать с ним напрямую.
-- Русскоязычные документы: сплиттер и эмбеддинги работают корректно. BM25 в Итерации 3 потребует внимания — без стемминга/лемматизации качество для русского будет ниже (токены "дракон"/"дракона" разные).
-- `@langchain/community` (нужен для BM25) — намеренно не установлен, ставить в Итерации 3.
+**Key insights:**
+- `@langchain/textsplitters` v1.0.1 does not support `'ts'` as a language in `fromLanguage()`. Fix: `.ts` files are chunked as `'js'` — splitters are compatible, non-critical for our goals.
+- `index_folder` requires running services: ChromaDB (`http://localhost:8000`) and Ollama (`http://localhost:11434`) with the embedding model.
+- `indexedChunks` is exported from `indexer.ts` as an in-memory array — BM25Retriever in Iteration 3 will use it directly.
+- Russian-language documents: splitter and embeddings work correctly. BM25 in Iteration 3 needs attention — without stemming/lemmatization, quality for Russian will be lower (tokens "дракон"/"дракона" are different).
+- `@langchain/community` (needed for BM25) — intentionally not installed, install in Iteration 3.
 
-**Проверка:** `npm run build` — чистая сборка. Функциональная проверка требует запущенных ChromaDB и Ollama.
-
----
-
-### ✅ Итерация 2.5: Biome (форматирование + линтинг)
-
-**Цель:** настроить форматирование и линтинг, привести весь существующий код в соответствие.
-
-**Статус:** ЗАВЕРШЕНА
-
-**Что сделано:**
-- Установлен `@biomejs/biome` v2.5.1
-- `biome.json`: spaces/2, lineWidth 100, одинарные кавычки, semicolons, trailingCommas, organizeImports
-- Скрипты в `package.json`: `check`, `lint`, `format`
-- Весь код в `src/` приведён в соответствие: `biome check --write --unsafe src` — 0 замечаний
-- `npm run build` — чистый
-
-**Важно:** начиная с Итерации 3 весь новый код сразу писать в соответствии с этими правилами. Node.js built-ins импортировать с префиксом `node:` (`node:fs`, `node:path`).
+**Verified:** `npm run build` — clean build. Functional check requires running ChromaDB and Ollama.
 
 ---
 
-### ✅ Итерация 2.7: Прогресс индексации + замер производительности
+### ✅ Iteration 2.5: Biome (formatting + linting)
 
-**Цель:** убедиться что всё работает вживую, замерить скорость эмбеддинга, принять решения по дальнейшей архитектуре (Docker vs нативный Ollama, выбор модели).
+**Goal:** Configure formatting and linting, bring all existing code into compliance.
 
-**Статус:** ЗАВЕРШЕНА
+**Status:** DONE
 
-**Что сделано:**
+**What was done:**
+- Installed `@biomejs/biome` v2.5.1
+- `biome.json`: spaces/2, lineWidth 100, single quotes, semicolons, trailingCommas, organizeImports
+- Scripts in `package.json`: `check`, `lint`, `format`
+- All code in `src/` brought into compliance: `biome check --write --unsafe src` — 0 issues
+- `npm run build` — clean
 
-- `src/progress.ts` — класс `ProgressTracker`, инстанс на каждый tool call, жизненный цикл совпадает с запросом
-  - `measureBatch(fn, { totalBatches })` — HOF: оборачивает `fn`, измеряет время внутри, логирует батч + MCP-нотификация
-  - `onDone(totalChunks)` — итоговая строка с avg tok/s
-  - `onError(err)` — лог ошибки с числом завершённых батчей
-  - Все внутренние типы (`_BatchProgress`, `_RawBatchMeta`) и приватные поля скрыты — наружу только 3 публичных метода
+**Important:** starting from Iteration 3, all new code must immediately follow these rules. Node.js built-ins must be imported with `node:` prefix (`node:fs`, `node:path`).
+
+---
+
+### ✅ Iteration 2.7: Indexing Progress + Performance Measurement
+
+**Goal:** Confirm everything works live, measure embedding speed, make architectural decisions (Docker vs native Ollama, model choice).
+
+**Status:** DONE
+
+**What was done:**
+
+- `src/progress.ts` — `ProgressTracker` class, one instance per tool call, lifecycle matches the request
+  - `measureBatch(fn, { totalBatches })` — HOF: wraps `fn`, measures time, logs batch + MCP notification
+  - `onDone(totalChunks)` — summary line with avg tok/s
+  - `onError(err)` — error log with completed batch count
+  - All internal types (`_BatchProgress`, `_RawBatchMeta`) and private fields are hidden — only 3 public methods exposed
 - `src/retriever/vector.ts` — `addChunks(chunks, tracker?)`:
   ```typescript
   const embedFn = emb.embedDocuments.bind(emb);
   const embed = tracker?.measureBatch(embedFn, { totalBatches }) ?? embedFn;
-  // тело цикла не знает о трекере
+  // loop body is unaware of tracker
   ```
-- `src/indexer/indexer.ts` — принимает `tracker?: ProgressTracker`, передаёт в `addChunks`, вызывает `onDone`/`onError`
-- `src/tools/index-folder.ts` — принимает и прокидывает `tracker`
-- `src/server.ts` — `new ProgressTracker(ctx)` создаётся на каждый вызов `index_folder`
-- `glob_pattern` убран из схемы инструмента (не использовался)
+- `src/indexer/indexer.ts` — accepts `tracker?: ProgressTracker`, passes to `addChunks`, calls `onDone`/`onError`
+- `src/tools/index-folder.ts` — accepts and passes `tracker`
+- `src/server.ts` — `new ProgressTracker(ctx)` created per `index_folder` call
 
-**Формат вывода:**
+**Output format:**
 ```
-[indexer] batch 2/10 | 50 chunks | 1234ms | ~6500 tok/s   ← stderr + MCP notify (одно сообщение)
+[indexer] batch 2/10 | 50 chunks | 1234ms | ~6500 tok/s   ← stderr + MCP notify (one message)
 [indexer] done: 213 chunks, 4.1s total, avg ~6800 tok/s
-[indexer] failed after 2/10 batches: connect ECONNREFUSED  ← при ошибке
+[indexer] failed after 2/10 batches: connect ECONNREFUSED  ← on error
 ```
 
-**Архитектурные решения:**
-- `ProgressTracker` — отдельный модуль, не привязан к домену indexer. Позже перенесён в `src/progress/tracker.ts` (тест: `src/progress/__tests__/tracker.test.ts`).
-- Жизненный цикл: новый инстанс per tool call → данные не протекают между вызовами, `reset()` не нужен
-- В Итерации 4 (`ask_question`) добавить `onRagStep()` в тот же класс
+**Architectural decisions:**
+- `ProgressTracker` — separate module, not tied to indexer domain. Later moved to `src/progress/tracker.ts` (test: `src/progress/__tests__/tracker.test.ts`).
+- Lifecycle: new instance per tool call → data doesn't leak between calls, no `reset()` needed
+- In Iteration 4 (`ask_question`), add `onRagStep()` to the same class
 
-**Живое тестирование (ЗАВЕРШЕНО):**
+**Live testing (DONE):**
 
-`npm run test:index` — скрипт `scripts/test-indexer.ts`, проверяет доступность сервисов и запускает индексацию с `ProgressTracker`.
+`npm run test:index` — script `scripts/test-indexer.ts`, checks service availability and runs indexing with `ProgressTracker`.
 
-Результаты на MacBook M1 Pro, модель `nomic-embed-text` (137M, F16), 754 чанка / 24 файла:
+Results on MacBook M1 Pro, model `nomic-embed-text` (137M, F16), 754 chunks / 24 files:
 
-| Окружение | Cold start (batch 1) | Стабильный батч | avg tok/s | Всего |
+| Environment | Cold start (batch 1) | Stable batch | avg tok/s | Total |
 |---|---|---|---|---|
-| Ollama в Docker | 43 199ms | 12–31с | ~384 tok/s | 340с (5.7 мин) |
-| Ollama нативный | 3 307ms | 1–1.5с | ~6 297 tok/s | 20.7с |
+| Ollama in Docker | 43 199ms | 12–31s | ~384 tok/s | 340s (5.7 min) |
+| Native Ollama | 3 307ms | 1–1.5s | ~6 297 tok/s | 20.7s |
 
-**Разница: нативный в ~16 раз быстрее.**
+**Difference: native is ~16× faster.**
 
-**Почему Docker медленный на Mac:** Docker работает через Linux VM без доступа к Metal/Neural Engine — только CPU. На Linux/Windows с NVIDIA GPU через `--gpus all` Docker даёт скорость близкую к нативной.
+**Why Docker is slow on Mac:** Docker runs through a Linux VM without Metal/Neural Engine access — CPU only. On Linux/Windows with NVIDIA GPU via `--gpus all`, Docker speed is close to native.
 
-**Решение:** на Mac обязателен нативный Ollama. На Linux/Windows с GPU — Docker работает нормально.
-
----
-
-### ✅ Итерация 3: Гибридный поиск (BM25 + Vector + RRF)
-
-**Цель:** `find_relevant_docs` работает (BM25 + vector + RRF).
-
-**Статус:** ЗАВЕРШЕНА
-
-**Что сделано:**
-- `src/retriever/bm25.ts` — `BM25Index` класс на основе MiniSearch (BM25+, Unicode-токенайзер `[\p{L}\p{N}]+`, параметры k=1.5/b=0.75/d=0.5). Методы: `update(chunks)`, `search(query, topK)`, `reset()`. Синглтон `bm25`. Заменил кастомную реализацию с поломанным токенайзером для кириллицы.
-- `src/retriever/hybrid.ts` — `hybridSearch(query, topK)` запускает BM25 и vector параллельно через `Promise.all`, сливает через приватный хелпер `_rrfFusion()` (RRF_K=60, `fetchK = topK * 2`).
-- `src/tools/find-relevant.ts` — реализован: вызывает `hybridSearch`, возвращает `{ chunks: [{content, source, score, rank}], total }`.
-- `vitest.config.ts` — добавлен, чтобы исключить `dist/` из тестов (баг был до этой итерации).
-- Новые тесты: `src/retriever/__tests__/bm25.test.ts` (9 тестов, включая кириллицу).
-
-**Важные выводы (для следующего агента):**
-- `@langchain/community` для BM25 не потребовался — MiniSearch проще, лучше тестируется, поддерживает Unicode.
-- `_rrfFusion` — приватный хелпер в `hybrid.ts` (конвенция: `// HELPERS` + `_` префикс), не экспортируется и не тестируется отдельно.
-- `hybridSearch` использует `fetchK = topK * 2` для обоих источников перед слиянием — чтобы RRF мог учесть больше кандидатов.
-- `find_relevant_docs` требует запущенных ChromaDB и Ollama (через `hybridSearch` → `queryChunks`). BM25 часть работает без них.
-
-**Итого тестов:** 37 (28 предыдущих + 9 новых), `npx vitest run` — все зелёные.
-
-**Проверка:**
-- `find_relevant_docs("dragon fire abilities", 5)` — возвращает релевантные чанки на английском.
-- `find_relevant_docs("дракон", 5)` — возвращает релевантные чанки на русском; чанки с точным BM25-совпадением получают score ~0.033 (двойной RRF-буст), остальные — ~0.016 (только вектор).
+**Decision:** on Mac, native Ollama is required. On Linux/Windows with GPU — Docker works fine.
 
 ---
 
-### ❌ Итерация 3.5: Фильтрация коротких чанков — ОТМЕНЕНА
+### ✅ Iteration 3: Hybrid Search (BM25 + Vector + RRF)
 
-**Статус:** WON'T DO
+**Goal:** `find_relevant_docs` works (BM25 + vector + RRF).
 
-**Проблема была:** При индексации `sample_docs` в индекс попадают артефакты markdown-сплиттера (`"---"`, `"## Part IV: Technology"`).
+**Status:** DONE
 
-**Почему не делаем:**
-- Порог длины (например, 50 символов) — магическое число без обоснования.
-- Слишком низкий порог — мусор остаётся; слишком высокий — отрезаем легитимные короткие чанки (однострочные конфиги, YAML-значения, короткие заголовки с контентом).
-- Подбор правильного порога требует замеров на реальных данных.
-- `gradeChunks` уже фильтрует мусор по смыслу — это надёжнее, чем фильтр по длине.
+**What was done:**
+- `src/retriever/bm25.ts` — `BM25Index` class based on MiniSearch (BM25+, Unicode tokenizer `[\p{L}\p{N}]+`, params k=1.5/b=0.75/d=0.5). Methods: `update(chunks)`, `search(query, topK)`, `reset()`. Singleton `bm25`. Replaced a custom implementation with broken Cyrillic tokenization.
+- `src/retriever/hybrid.ts` — `hybridSearch(query, topK)` runs BM25 and vector in parallel via `Promise.all`, merges via private helper `_rrfFusion()` (RRF_K=60, `fetchK = topK * 2`).
+- `src/tools/find-relevant.ts` — implemented: calls `hybridSearch`, returns `{ chunks: [{content, source, score, rank}], total }`.
+- `vitest.config.ts` — added to exclude `dist/` from tests (was a bug before this iteration).
+- New tests: `src/retriever/__tests__/bm25.test.ts` (9 tests, including Cyrillic).
 
----
+**Key insights:**
+- `@langchain/community` for BM25 was not needed — MiniSearch is simpler, better testable, supports Unicode.
+- `_rrfFusion` — private helper in `hybrid.ts` (convention: `// HELPERS` + `_` prefix), not exported and not tested separately.
+- `hybridSearch` uses `fetchK = topK * 2` for both sources before merging — so RRF can consider more candidates.
+- `find_relevant_docs` requires running ChromaDB and Ollama (via `hybridSearch` → `queryChunks`). BM25 part works without them.
 
-### ✅ Итерация 4: LangGraph Corrective RAG
+**Total tests:** 37 (28 previous + 9 new), `npx vitest run` — all green.
 
-**Цель:** `ask_question` работает с полным графом.
-
-**Статус:** ЗАВЕРШЕНА
-
-**Что сделано:**
-- `src/rag/state.ts` — `Annotation.Root` с полями: query, rewrittenQuery, chunks, relevantChunks, answer, retryCount, sources
-- `src/rag/nodes.ts` — `createNodes(llm: ChatOllama)` фабрика; узлы: rewriteQuery, retrieve, gradeChunks (Promise.all параллельно), generateAnswer (fallback на все chunks), broadenQuery
-- `src/rag/graph.ts` — `StateGraph` с условными переходами через `shouldContinue`; синглтон `compiledGraph`; `createGraph(llm?)` для тестов
-- `src/tools/ask-question.ts` — вызывает `compiledGraph.invoke({ query })`, возвращает `{ answer, sources, chunks_used, retries }`
-- Тесты: `src/rag/__tests__/nodes.test.ts` (7 тестов), `src/rag/__tests__/graph.test.ts` (4 теста) — итого +11, всего 48
-
-**Важные выводы (для следующего агента):**
-- Промпты на английском — llama3.1:8b надёжно следует EN инструкциям; 3B-модели (qwen2.5:3b, phi3) не справлялись с gradeChunks даже после доработки промптов
-- `gradeChunks` использует `Promise.all` — параллельные вызовы LLM, latency как у одного вызова
-- `shouldContinue` экспортируется (не `_`-хелпер) — нужен для unit-тестов роутинга
-- `createGraph(llm?, tracker?)` — синглтон убран, граф создаётся per-call (нужен для передачи tracker в узлы)
-- `gradeChunks` парсит ответ через `.startsWith('yes')` — надёжно для local LLM
-
-**Файлы для создания:**
-- `src/rag/state.ts` — `Annotation.Root` с полями query, rewrittenQuery, chunks, relevantChunks, answer, retryCount, sources
-- `src/rag/nodes.ts` — функции: rewriteQuery, retrieve, gradeChunks, generateAnswer, broadenQuery
-- `src/rag/graph.ts` — StateGraph, условные переходы, компиляция
-- Обновить `src/tools/ask-question.ts`
-
-**Проверка:** `ask_question("What are the dragon abilities?")` возвращает ответ с источниками.
+**Verified:**
+- `find_relevant_docs("dragon fire abilities", 5)` — returns relevant chunks in English.
+- `find_relevant_docs("дракон", 5)` — returns relevant chunks in Russian; chunks with exact BM25 match get score ~0.033 (double RRF boost), others ~0.016 (vector only).
 
 ---
 
-### ✅ Итерация 5: Тесты (unit, чистые модули)
+### ❌ Iteration 3.5: Short Chunk Filtering — CANCELLED
 
-**Цель:** Покрыть тестами чистые модули без внешних зависимостей.
+**Status:** WON'T DO
 
-**Статус:** ЗАВЕРШЕНА (unit-тесты) / интеграционные и e2e — после Итерации 4
+**Problem was:** Indexing `sample_docs` puts markdown splitter artifacts into the index (`"---"`, `"## Part IV: Technology"`).
 
-**Что сделано:**
-
-Структура: тесты располагаются в `__tests__/` рядом с модулем (конвенция Jest/Vitest сообщества).
-
-- `src/indexer/__tests__/loaders.test.ts` — 11 тестов:
-  - Валидация: несуществующая папка, файл вместо папки
-  - Основные случаи: пустая папка, чтение поддерживаемых расширений, пропуск неподдерживаемых, метаданные, рекурсия
-  - Edge cases: файлы без расширения (`README`), скрытые файлы (`.gitignore`), нечитаемые файлы
-
-- `src/indexer/__tests__/chunker.test.ts` — 7 тестов:
-  - Основные случаи: непустой контент, пустой контент, метаданные, последовательные индексы, непустые чанки
-  - Edge cases: контент только из пробелов → пустой массив; очень длинное слово без пробелов → без краша
-
-- `src/__tests__/progress.test.ts` — 10 тестов:
-  - `measureBatch`: результат, передача аргументов, счётчик батчей, пробрасывание исключения, пустой массив без деления на ноль
-  - `onDone`: счётчик чанков, avg 0 tok/s без батчей
-  - `onError`: сообщение, не-Error значения, счётчик батчей, отсутствие счётчика без батчей
-
-**Итого:** 28 тестов, 3 файла, `npx vitest run` — всё зелёное.
-
-**Что осталось (после Итерации 4):**
-- `src/rag/__tests__/nodes.test.ts` — узлы графа с mock LLM
-- `tests/e2e/mcp-tools.test.ts` — e2e тесты MCP инструментов
-- Интеграционные тесты `vector.ts` / `indexer.ts` (требуют ChromaDB + Ollama)
+**Why not doing it:**
+- Length threshold (e.g. 50 chars) — magic number without justification.
+- Too low: garbage stays; too high: cuts legitimate short chunks (single-line configs, YAML values, short headings with content).
+- Finding the right threshold requires measurement on real data.
+- `gradeChunks` already filters garbage semantically — more reliable than a length filter.
 
 ---
 
-### ✅ Итерация 5.5: Улучшения после базовой реализации
+### ✅ Iteration 4: LangGraph Corrective RAG
 
-**Статус:** ЗАВЕРШЕНА
+**Goal:** `ask_question` works with the full graph.
 
-**Что сделано:**
+**Status:** DONE
 
-- **ChromaDB 1.0.0** — два breaking changes в `src/retriever/vector.ts`: `path` → `host`/`port`/`ssl`; `embeddingFunction: null`. Подробнее — [`docs/notes/chromadb-1.0.0.md`](notes/chromadb-1.0.0.md)
-- **bge-m3** — смена embedding-модели с `nomic-embed-text` (768d) на `bge-m3` (1024d, 100+ языков). При смене модели переиндексировать обязательно. Подробнее — [`docs/notes/model-selection.md`](notes/model-selection.md)
-- **llama3.1:8b** — `qwen2.5:3b` и `phi3` не справлялись с `gradeChunks` даже после доработки промптов; переход на удалённый ПК RTX 3070 Ti. Подробнее — [`docs/notes/model-selection.md`](notes/model-selection.md)
-- **Параметры Ollama в env** — `OLLAMA_TEMPERATURE=0`, `OLLAMA_NUM_CTX=8192`, `OLLAMA_NUM_PREDICT=1024`
-- **Мультиязычные промпты** — `src/rag/prompts.ts`: запрос → EN для поиска, ответ на языке пользователя. Подробнее — [`docs/notes/multilingual-rag.md`](notes/multilingual-rag.md)
-- **domain_summary** — `src/indexer/summarizer.ts`: LLM-фраза о тематике базы из 15 случайных чанков; поле в `index_status`. Подробнее — [`docs/notes/multilingual-rag.md`](notes/multilingual-rag.md)
-- **Прогресс для ask_question** — `ProgressTracker.wrapLlmCall` + `notifyRagStep`; `createGraph(llm?, tracker?)` per-call (синглтон убран)
-- **Tool descriptions** — явные императивы (`Call this FIRST`, `ALWAYS use`, `you MUST`). Подробнее — [`docs/notes/multilingual-rag.md`](notes/multilingual-rag.md)
+**What was done:**
+- `src/rag/state.ts` — `Annotation.Root` with fields: query, rewrittenQuery, chunks, relevantChunks, answer, retryCount, sources
+- `src/rag/nodes.ts` — `createNodes(llm: ChatOllama)` factory; nodes: rewriteQuery, retrieve, gradeChunks (Promise.all parallel), generateAnswer (fallback to all chunks), broadenQuery
+- `src/rag/graph.ts` — `StateGraph` with conditional transitions via `shouldContinue`; singleton `compiledGraph`; `createGraph(llm?)` for tests
+- `src/tools/ask-question.ts` — calls `compiledGraph.invoke({ query })`, returns `{ answer, sources, chunks_used, retries }`
+- Tests: `src/rag/__tests__/nodes.test.ts` (7 tests), `src/rag/__tests__/graph.test.ts` (4 tests) — +11 total, now 48
 
-**Итого тестов:** 60 (7 файлов), включая новый `src/indexer/__tests__/summarizer.test.ts`
+**Key insights:**
+- Prompts in English — llama3.1:8b reliably follows EN instructions; 3B models (qwen2.5:3b, phi3) failed at gradeChunks even after prompt tuning
+- `gradeChunks` uses `Promise.all` — parallel LLM calls, latency equals a single call
+- `shouldContinue` is exported (not a `_`-helper) — needed for unit-testing routing
+- `createGraph(llm?, tracker?)` — singleton removed, graph created per-call (needed for injecting tracker into nodes)
+- `gradeChunks` parses response via `.startsWith('yes')` — reliable for local LLM
 
 ---
 
-### 🔲 Итерация 6: Docker + CI + Документация
+### ✅ Iteration 5: Tests (unit, pure modules)
 
-**Цель:** `docker compose up` запускает всё одной командой.
+**Goal:** Cover pure modules with no external dependencies with tests.
 
-**Статус:** НЕ НАЧАТА
+**Status:** DONE (unit tests) / integration and e2e — after Iteration 4
 
-**Файлы для создания:**
+**What was done:**
+
+Structure: tests live in `__tests__/` next to their module (Jest/Vitest community convention).
+
+- `src/indexer/__tests__/loaders.test.ts` — 11 tests:
+  - Validation: non-existent folder, file instead of folder
+  - Main cases: empty folder, reading supported extensions, skipping unsupported, metadata, recursion
+  - Edge cases: files without extension (`README`), hidden files (`.gitignore`), unreadable files
+
+- `src/indexer/__tests__/chunker.test.ts` — 7 tests:
+  - Main cases: non-empty content, empty content, metadata, sequential indices, non-empty chunks
+  - Edge cases: whitespace-only content → empty array; very long word without spaces → no crash
+
+- `src/__tests__/progress.test.ts` — 10 tests:
+  - `measureBatch`: result, argument passing, batch counter, exception propagation, empty array without division by zero
+  - `onDone`: chunk counter, avg 0 tok/s without batches
+  - `onError`: message, non-Error values, batch counter, no counter without batches
+
+**Total:** 28 tests, 3 files, `npx vitest run` — all green.
+
+---
+
+### ✅ Iteration 5.5: Post-baseline Improvements
+
+**Status:** DONE
+
+**What was done:**
+
+- **ChromaDB 1.0.0** — two breaking changes in `src/retriever/vector.ts`: `path` → `host`/`port`/`ssl`; `embeddingFunction: null`. Details — [`docs/report/chromadb-1.0.0.md`](report/chromadb-1.0.0.md)
+- **bge-m3** — switched embedding model from `nomic-embed-text` (768d) to `bge-m3` (1024d, 100+ languages). Re-indexing required on model change. Details — [`docs/report/model-selection.md`](report/model-selection.md)
+- **llama3.1:8b** — `qwen2.5:3b` and `phi3` failed at `gradeChunks` even after prompt tuning; switched to remote PC with RTX 3070 Ti. Details — [`docs/report/model-selection.md`](report/model-selection.md)
+- **Ollama params in env** — `OLLAMA_TEMPERATURE=0`, `OLLAMA_NUM_CTX=8192`, `OLLAMA_NUM_PREDICT=1024`
+- **Multilingual prompts** — `src/rag/prompts.ts`: query → EN for search, answer in user's language. Details — [`docs/report/multilingual-rag.md`](report/multilingual-rag.md)
+- **Progress for ask_question** — `ProgressTracker.wrapLlmCall` + `notifyRagStep`; `createGraph(llm?, tracker?)` per-call (singleton removed). All 5 nodes send MCP progress notifications with timing/tok/s
+- **Tool descriptions** — explicit imperatives (`Call this FIRST`, `ALWAYS use`, `you MUST`). Details — [`docs/report/multilingual-rag.md`](report/multilingual-rag.md)
+- **domain_summary** — was added (`src/indexer/summarizer.ts`), then reverted: the agent doesn't use it for auto-launching RAG, so the cost (LLM call on every indexing) isn't justified
+
+**Total tests:** 55 (6 files)
+
+---
+
+### 🔲 Iteration 6: Docker + CI + Documentation
+
+**Goal:** `docker compose up` starts everything with one command.
+
+**Status:** NOT STARTED
+
+**Files to create:**
 - `Dockerfile`
 - `docker-compose.yml` — services: app, chromadb, ollama
-- `.github/workflows/ci.yml` — lint + тесты
+- `.github/workflows/ci.yml` — lint + tests
+- `mcp-config-example.json` — VSCode Copilot / Claude Desktop MCP connection config
 
-**Уже существуют (обновить при необходимости):**
-- `README.md`, `ARCHITECTURE.md` — основная документация
-- `.env.example` — уже актуален
-- `REPORT.md` — сгенерировать из `docs/PLAN.md` + `docs/notes/` как финальный артефакт
+**Already exist (update if needed):**
+- `README.md`, `ARCHITECTURE.md` — main documentation
+- `.env.example` — already up to date
+- `REPORT.md` — generate from `docs/PLAN.md` + `docs/report/` as final artifact
 
 ---
 
-## Заметки по реализации
+## Implementation Notes
 
-### Почему ChromaDB как отдельный сервис (не in-process)
-В Python ChromaDB может работать встроенно. В Node.js только HTTP-клиент. Для Docker-деплоя это чисто — ChromaDB как отдельный контейнер.
+### Why ChromaDB as a separate service (not in-process)
+In Python, ChromaDB can run embedded. In Node.js, only HTTP client. For Docker deployment this is clean — ChromaDB as a separate container.
 
-### Формат ответа `ask_question`
+### `ask_question` response format
 ```json
 {
   "answer": "Dragons can use ...",
@@ -404,7 +395,7 @@ tsx@^4.22.4  vitest@^4.1.9  @types/node@^26.0.0  typescript@^5.5.3
 }
 ```
 
-### Формат ответа `find_relevant_docs`
+### `find_relevant_docs` response format
 ```json
 {
   "chunks": [

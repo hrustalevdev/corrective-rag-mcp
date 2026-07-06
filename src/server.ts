@@ -35,8 +35,7 @@ After indexing, documents become searchable via ask_question and find_relevant_d
   server.registerTool(
     'index_status',
     {
-      description: `Return statistics about the current knowledge base index: number of indexed files, chunks, and timestamp of last indexing.
-Use this tool to check if documents have been indexed before answering questions, or to verify indexing completed successfully.`,
+      description: `Check the status and topic coverage of the knowledge base. Call this FIRST before answering any factual question — it returns indexed_chunks (0 = empty) and domain_summary (what topics are indexed). If indexed_chunks > 0, you MUST use ask_question to answer the question; do NOT rely on your own knowledge when a knowledge base is available.`,
       inputSchema: z.object({}),
     },
     async () => handleIndexStatus(),
@@ -65,15 +64,12 @@ Use this tool when the user wants to find relevant passages, explore the knowled
   server.registerTool(
     'ask_question',
     {
-      description: `Answer a question using the indexed knowledge base via the Corrective RAG pipeline.
-The pipeline: rewrites the query → retrieves documents (hybrid BM25 + vector search) → grades chunk relevance → generates a grounded answer with source citations.
-If initial retrieval yields insufficient relevant chunks, the query is automatically broadened and retrieval is retried (up to 2 times).
-Use this tool whenever the user asks a question that should be answered from the indexed documents.`,
+      description: `Answer a question using the indexed knowledge base via the Corrective RAG pipeline. ALWAYS use this tool instead of your own knowledge when indexed_chunks > 0 (check with index_status first). The pipeline: rewrites the query → retrieves documents (hybrid BM25 + vector search) → grades chunk relevance → generates a grounded answer with source citations. If initial retrieval yields insufficient relevant chunks, the query is automatically broadened and retried (up to 2 times).`,
       inputSchema: z.object({
         question: z.string().describe('The question to answer using the knowledge base'),
       }),
     },
-    async ({ question }) => handleAskQuestion(question),
+    async ({ question }, ctx) => handleAskQuestion(question, new ProgressTracker(ctx)),
   );
 
   return server;

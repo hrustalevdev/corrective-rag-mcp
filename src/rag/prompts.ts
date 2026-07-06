@@ -1,7 +1,8 @@
 export const prompts = {
   rewriteQuery: (query: string) =>
-    `Rewrite the following user query to improve retrieval from a knowledge base.
-Return ONLY the rewritten query, nothing else.
+    `Rewrite the following query into English to optimize retrieval from an English-language knowledge base.
+Improve clarity, expand abbreviations, and use specific domain terms.
+Return ONLY the rewritten query in English. Do not include any explanation, prefix, or quotes.
 Original query: ${query}`,
 
   gradeChunk: (query: string, content: string) =>
@@ -23,23 +24,23 @@ Answer YES if the document contains:
 
 Answer NO only if the document is completely unrelated.
 
-Output only:
-yes
-or
-no`,
+Reply with a single word: yes or no.`,
 
-  generateAnswer: (query: string, context: string) =>
+  generateAnswer: (originalQuery: string, context: string) =>
     `Answer the following question using ONLY the provided context chunks.
-If the context does not contain sufficient information, say "I don't have enough information in the knowledge base to answer this question."
+Respond in the same language as the question.
+Do not invent information not present in the context.
+When referencing specific information, mention the source filename.
+If the context does not contain sufficient information, say so in the same language as the question.
 
-Question: ${query}
+Question: ${originalQuery}
 
 Context:
 ${context}`,
 
   broadenQuery: (query: string) =>
-    `The following search query returned insufficient relevant results from a knowledge base.
-Create a broader version using synonyms, related terms, or more general language.
-Return ONLY the new query, nothing else.
+    `The following search query returned insufficient relevant results from an English-language knowledge base.
+Create a broader version in English using synonyms, related terms, or more general language.
+Return ONLY the new query in English. Do not include any explanation, prefix, or quotes.
 Original query: ${query}`,
 };

@@ -1,6 +1,7 @@
 import { END, START, StateGraph } from '@langchain/langgraph';
 import { ChatOllama } from '@langchain/ollama';
 import { config } from '../config.js';
+import type { ProgressTracker } from '../progress/tracker.js';
 import { createNodes } from './nodes.js';
 import type { RagStateType } from './state.js';
 import { RagState } from './state.js';
@@ -11,14 +12,17 @@ export function shouldContinue(state: RagStateType): 'generateAnswer' | 'broaden
   return enough || exhausted ? 'generateAnswer' : 'broadenQuery';
 }
 
-export function createGraph(llm?: ChatOllama) {
+export function createGraph(llm?: ChatOllama, tracker?: ProgressTracker) {
   const model =
     llm ??
     new ChatOllama({
       baseUrl: config.ollama.baseUrl,
       model: config.ollama.model,
+      temperature: config.ollama.temperature,
+      numCtx: config.ollama.numCtx,
+      numPredict: config.ollama.numPredict,
     });
-  const nodes = createNodes(model);
+  const nodes = createNodes(model, tracker);
 
   return new StateGraph(RagState)
     .addNode('rewriteQuery', nodes.rewriteQuery)
@@ -34,5 +38,3 @@ export function createGraph(llm?: ChatOllama) {
     .addEdge('generateAnswer', END)
     .compile();
 }
-
-export const compiledGraph = createGraph();

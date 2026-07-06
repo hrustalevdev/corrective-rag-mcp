@@ -1,9 +1,13 @@
-import { compiledGraph } from '../rag/graph.js';
+import type { ProgressTracker } from '../progress/tracker.js';
+import { createGraph } from '../rag/graph.js';
 
 export async function handleAskQuestion(
   question: string,
+  tracker?: ProgressTracker,
 ): Promise<{ content: Array<{ type: 'text'; text: string }> }> {
-  const result = await compiledGraph.invoke({ query: question });
+  const graph = createGraph(undefined, tracker);
+  const result = await graph.invoke({ query: question });
+
   return {
     content: [
       {

@@ -19,7 +19,10 @@ export async function resetCollection(): Promise<void> {
     // collection may not exist yet
   }
 
-  activeCollection = await client.createCollection({ name: config.chroma.collection, embeddingFunction: null });
+  activeCollection = await client.createCollection({
+    name: config.chroma.collection,
+    embeddingFunction: null,
+  });
 }
 
 export async function addChunks(chunks: Chunk[], tracker?: ProgressTracker): Promise<void> {
@@ -99,7 +102,10 @@ function _getEmbedder(): OllamaEmbeddings {
 
 async function _getCollection(): Promise<Collection> {
   if (!activeCollection) {
-    activeCollection = await _getClient().getOrCreateCollection({ name: config.chroma.collection, embeddingFunction: null });
+    activeCollection = await _getClient().getOrCreateCollection({
+      name: config.chroma.collection,
+      embeddingFunction: null,
+    });
   }
 
   return activeCollection;

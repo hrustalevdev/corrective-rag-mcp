@@ -18,7 +18,8 @@ export class ProgressTracker {
   private _totalWeightedTps = 0;
   private _currentBatch = 0;
   private _totalBatches = 0;
-  private _notify?: (progress: number, total: number, message?: string) => void;
+  private _ragStep = 0;
+  private _notify?: (progress: number, total?: number, message?: string) => void;
 
   constructor(mcpCtx?: _McpToolContext) {
     const progressToken = mcpCtx?._meta?.progressToken;
@@ -31,7 +32,7 @@ export class ProgressTracker {
             params: {
               progressToken,
               progress,
-              total,
+              ...(total !== undefined ? { total } : {}),
               ...(message !== undefined ? { message } : {}),
             },
           })
@@ -82,6 +83,27 @@ export class ProgressTracker {
       this._totalBatches > 0 ? ` after ${this._currentBatch}/${this._totalBatches} batches` : '';
     console.error(`[indexer] failed${batchInfo}: ${message}`);
   }
+
+  async wrapLlmCall<T extends { response_metadata?: Record<string, unknown> }>(
+    fn: () => Promise<T>,
+  ): Promise<{ result: T; durationMs: number; tokensPerSec: number }> {
+    const t0 = performance.now();
+    const result = await fn();
+    const durationMs = Math.round(performance.now() - t0);
+    const meta = result.response_metadata;
+    const evalCount = typeof meta?.eval_count === 'number' ? meta.eval_count : 0;
+    const evalDuration = typeof meta?.eval_duration === 'number' ? meta.eval_duration : 0;
+    const tokensPerSec = evalDuration > 0 ? Math.round(evalCount / (evalDuration / 1e9)) : 0;
+    return { result, durationMs, tokensPerSec };
+  }
+
+  notifyRagStep(message: string): void {
+    this._ragStep += 1;
+    console.error(`[rag] ${message}`);
+    this._notify?.(this._ragStep, undefined, message);
+  }
+
+  // HELPERS
 
   private _onBatch(p: _BatchProgress): void {
     this._totalMs += p.elapsedMs;

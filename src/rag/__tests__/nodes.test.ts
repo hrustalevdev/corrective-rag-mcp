@@ -1,5 +1,6 @@
 import type { ChatOllama } from '@langchain/ollama';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ProgressTracker } from '../../progress/tracker.js';
 import type { HybridResult } from '../../retriever/hybrid.js';
 import { createNodes } from '../nodes.js';
 
@@ -111,5 +112,33 @@ describe('createNodes', () => {
       const result = await nodes.broadenQuery(_state({ rewrittenQuery: 'narrow', retryCount: 1 }));
       expect(result).toEqual({ rewrittenQuery: 'broader query', retryCount: 2 });
     });
+  });
+});
+
+describe('createNodes with tracker', () => {
+  it('calls notifyRagStep twice during rewriteQuery (start + end)', async () => {
+    const llmInvoke2 = vi.fn().mockResolvedValue({ content: 'rewritten query' });
+    const fakeLlm2 = { invoke: llmInvoke2 } as unknown as ChatOllama;
+    const notifyRagStep = vi.fn();
+    const wrapLlmCall = vi.fn().mockImplementation(async (fn: () => Promise<unknown>) => {
+      const result = await fn();
+      return { result, durationMs: 10, tokensPerSec: 100 };
+    });
+    const spyTracker = { notifyRagStep, wrapLlmCall } as unknown as ProgressTracker;
+    const nodesWithTracker = createNodes(fakeLlm2, spyTracker);
+
+    await nodesWithTracker.rewriteQuery({
+      query: 'test query',
+      rewrittenQuery: '',
+      chunks: [],
+      relevantChunks: [],
+      answer: '',
+      retryCount: 0,
+      sources: [],
+    });
+
+    expect(notifyRagStep).toHaveBeenCalledTimes(2);
+    expect(notifyRagStep).toHaveBeenNthCalledWith(1, 'Rewriting query...');
+    expect(notifyRagStep).toHaveBeenNthCalledWith(2, expect.stringContaining('Query rewritten'));
   });
 });
