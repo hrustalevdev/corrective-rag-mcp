@@ -148,3 +148,75 @@ MCP e2e использует `Client` и `InMemoryTransport` с подменой
 ### Документация
 
 Итерация 7 фиксирует проверку 93 локальных ссылок и якорей, закрытия блоков кода и соответствия десяти переменных схеме `src/config.ts`. Mermaid сверяли по тексту с кодом; рендерер и живой RAG не запускали. Это отдельный результат проверки документации, а не функционального поведения сервера. Источник: `6aaf6f3:docs/PLAN.md` (итерация 7).
+
+
+## Переход на Node.js 24 и публичный npm — 2026-12-05
+
+Перед переходом на этой машине использовались Node.js 24.16.0 и npm 11.13.0, тогда как CI и Docker задавали Node.js 22, минимальное требование было `>=20`, а типы — от Node.js 26. Источники прежней конфигурации: `a766669:.github/workflows/ci.yml`, `a766669:Dockerfile`, `a766669:package.json`; локальные версии проверены командами `node --version` и `npm --version`.
+
+Предупреждение GitHub относилось к внутреннему runtime `actions/checkout@v4` и `actions/setup-node@v4`, а не к `node-version` приложения. Текущая конфигурация выбирает actions v7 и Node.js 24 для проекта. Источники: [запуск с предупреждением](https://github.com/hrustalevdev/corrective-rag-mcp/runs/145783039277), [описание setup-node](https://github.com/actions/setup-node), [CI](../.github/workflows/ci.yml).
+
+В исходном lock-файле адреса архивов указывали на корпоративный Artifactory. Проверка `npm config get registry` показала тот же registry, заданный в первой строке пользовательского `~/.npmrc`. Первое появление этих ссылок в истории проекта — коммит `d79e34b` от 2026-06-24 с добавлением зависимостей и lock-файла. Кто и когда создал пользовательскую настройку, история репозитория не показывает. Источники: `d79e34b:package-lock.json`, `a766669:package-lock.json`, локальная проверка конфигурации npm.
+
+Установка из исходного lock-файла на этой машине прошла. Зависимость от корпоративного registry могла мешать GitHub runner, но полный лог старого падения недоступен без входа; причина того падения не подтверждена. По документации npm смена текущего registry не заменяет уже записанные custom-registry URL в lock-файле — [поведение registry](https://github.com/npm/cli/blob/v11.21.1/docs/lib/content/using-npm/registry.md).
+
+По согласованию с пользователем в проект добавлен [.npmrc](../.npmrc) с публичным registry; пользовательский файл не менялся. Адреса архивов заменены на публичные, версии и integrity остальных пакетов сохранены. Изменились только `@types/node`: 26.0.0 → 24.19.4, и его зависимость `undici-types`: 8.3.0 → 7.24.6. Добавленных и удалённых пакетов в lock-файле нет. Источник: сравнение [package-lock.json](../package-lock.json) с `a766669:package-lock.json`.
+
+Проверки после перехода:
+
+| Проверка | Результат и границы |
+|---|---|
+| Чистая установка | `npm ci` с новым пустым кэшем, `NODE_TLS_REJECT_UNAUTHORIZED=1` и `--strict-ssl=true` прошёл через публичный npm; установлено 336 пакетов |
+| TypeScript | `npm run build` прошёл на локальной Node.js 24.16.0 |
+| Тесты | `npx vitest run`: 69 тестов в 8 файлах прошли |
+| Стиль | `npx biome ci src`: проверено 26 файлов без исправлений |
+| Docker | `docker build -t corrective-rag-mcp:node24-check .` прошёл для Linux/arm64; проверены установка production-зависимостей и сборка на node:24-alpine. Сервисы Ollama/ChromaDB и модели для этой проверки не запускались |
+
+При Docker-сборке npm сообщил 11 уязвимостей в production-дереве (3 moderate, 6 high, 2 critical), а также предупреждения об устаревших транзитивных пакетах. Эти сообщения не остановили сборку; анализ достижимости и обновление затронутых зависимостей в текущий шаг не входили. Источник: вывод `npm ci --omit=dev` на runtime-этапе Docker-сборки.
+
+Новый запуск GitHub Actions ещё не выполнялся. Локальная сборка образа не подтверждает результат на платформе GitHub runner и не заменяет полный сценарий сдачи диплома.
+
+
+## Разбор CI и production-аудита — 2026-12-05
+
+На момент проверки последним [запуском GitHub Actions](https://github.com/hrustalevdev/corrective-rag-mcp/actions/runs/47556194817) был запуск #4 для коммита `a766669`, завершившийся ошибкой quality; docker был пропущен. Обновления Node.js 24 и registry оставались в рабочем дереве, поэтому этот запуск их не проверял. Интерфейс GitHub требовал вход для просмотра полных логов; аннотация содержала только exit code 1 и предупреждение о runtime старых actions. Это наблюдение страницы, а не диагностика первопричины установки.
+
+`npm audit --omit=dev --json` сообщил о **11 затронутых пакетах**: 2 critical, 6 high, 3 moderate. Это число объектов audit, а не число независимых advisory: один пакет может иметь несколько записей. Сырой отчёт получен из публичного registry с проверкой TLS; сводка пакетов ниже сохраняет его существенные сведения.
+
+| Пакет | Уровень | Зафиксированная версия | Целевой кандидат из предварительного плана npm |
+|---|---|---|---|
+| cross-spawn | critical | 7.0.6 | 7.1.2 |
+| proxy-addr | critical | 2.0.7 | 2.0.8 |
+| @modelcontextprotocol/sdk | high | 1.29.0 | 1.32.2 |
+| body-parser | high | 2.3.0 | 2.4.0 |
+| fast-uri | high | 3.1.2 | 3.1.9 |
+| ip-address | high | 10.2.0 | 10.7.7 |
+| ws | high | 8.21.0 | 8.23.1 |
+| zod | high | 4.4.3 | 4.6.7 |
+| @hono/node-server | moderate | 1.19.14 | 2.1.11, как зависимость обновлённого SDK |
+| hono | moderate | 4.12.27 | 4.13.23 |
+| qs | moderate | 6.15.2 | 6.17.1 |
+
+Источники версий и цепочек: lock-файл после перехода на Node.js 24, `npm explain`, предварительный `npm audit fix --dry-run --json`. Предварительный audit fix включал также dev-пакеты; его итоговый отчёт показывал исходные advisories, поэтому он не подтверждает устранение уязвимостей без реального обновления и повторного audit. Правка без `--force` не требует смены major прямых зависимостей; major транзитивного @hono/node-server меняется вместе с требованиями обновлённого SDK.
+
+Две critical-цепочки: проект → SDK → cross-spawn; проект → SDK → Express → proxy-addr. [Advisory cross-spawn](https://github.com/advisories/GHSA-ghv9-86vm-4v8m) относится к инъекции команд при запуске batch-файлов на Windows; [advisory proxy-addr](https://github.com/advisories/GHSA-jqcg-44mw-7w3h) — к подмене IP в конфигурациях доверенного HTTP-прокси.
+
+В production entrypoint используется серверный StdioServerTransport; в `src/` не найдено поднятие HTTP-сервера, trust proxy, запуск процессов через cross-spawn или регистрация experimental tasks. Cross-spawn используется клиентским stdio-транспортом SDK, proxy-addr — Express. Собственные схемы приложения содержат строки и числа; SDK при этом включает схемы ограниченных коллекций, относящиеся к [advisory Zod](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5). Источники: [index.ts](../src/index.ts), [server.ts](../src/server.ts), [config.ts](../src/config.ts), модули установленного SDK 1.29.0. Прямая эксплуатация указанных сценариев через текущие инструменты приложения не установлена; это не доказывает отсутствие риска во всех путях runtime или dev-клиентах.
+
+
+### Результат согласованного production-обновления
+
+После подтверждения пользователя повышены минимальные диапазоны SDK до `^1.32.2` и Zod до `^4.6.7`; перечисленные выше production-пакеты обновлены в пределах требований родителей. Относительно lock-файла после перехода на Node.js 24 изменились 13 записей версий: 11 пакетов из таблицы, вложенный content-type и iconv-lite. Набор путей пакетов не изменился. `--force` и overrides не использовались; зависимости загружаются из публичного registry. Источники: [package.json](../package.json), [package-lock.json](../package-lock.json), сравнительный отчёт изменений.
+
+| Проверка | Результат |
+|---|---|
+| `npm ci` с проверкой TLS | Успешная чистая установка, 336 пакетов |
+| `npm audit --omit=dev --json` | **0** info/low/moderate/high/critical, exit code 0 |
+| `npm run build` | Успешная компиляция на Node.js 24.16.0 |
+| `npx vitest run` | 69 тестов, 8 файлов, все прошли |
+| `npx biome ci src` | 26 файлов без замечаний |
+| Docker `corrective-rag-mcp:security-check` | Linux/arm64-образ собран; runtime-установка `--omit=dev` также сообщила 0 уязвимостей |
+
+Отдельный полный audit вернул **17 dev-пакетов**: 5 moderate, 11 high, 1 critical; exit code 1. Critical относится к shell-quote. Остальные записи: @mcp-ui/client, @modelcontextprotocol/inspector, inspector-client, inspector-server, @vitest/mocker, brace-expansion, concurrently, glob, nanoid, postcss, shelljs, shx, source-map-js, vite, vitest и вложенный zod. Для части цепочки npm предлагает Inspector 2.13.0 как major-обновление относительно 0.22.0. Это отдельный объём работ, пользователь пока согласовал только production-исправления. Полный audit не объявляется успешным на основании чистого production-audit.
+
+Сырые JSON-отчёты этой локальной проверки сохранены во временных файлах `/private/tmp/corrective-rag-production-audit-after.json` и `/private/tmp/corrective-rag-full-audit-after.json`; они не входят в репозиторий. Таблицы выше сохраняют результат, если временные файлы будут удалены. Нового удалённого CI для этих правок ещё нет: они не опубликованы.
