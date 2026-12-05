@@ -15,6 +15,8 @@ npm run check        # Biome lint + format (применяет исправле�
 npm run lint         # Только Biome lint
 npm run format       # Только Biome format
 npm run test:index   # Живой тест индексации против реальных Ollama + ChromaDB
+docker compose up --build  # Полный стек: app + ChromaDB + Ollama + модели
+npx biome ci src     # Проверка стиля без изменений (как в CI)
 ```
 
 ## Поддержка документации
@@ -47,13 +49,13 @@ npm run test:index   # Живой тест индексации против р�
 | `src/server.ts` | Регистрирует все 4 MCP-инструмента с описаниями + Zod-схемами входных данных |
 | `src/config.ts` | Парсит весь конфиг из переменных окружения через Zod; единственный экспорт `config` |
 | `src/tools/` | Тонкие обработчики — вызывают доменные модули, форматируют MCP-ответ |
-| `src/indexer/indexer.ts` | Координирует load→chunk→embed→store; хранит состояние в памяти |
-| `src/indexer/loaders.ts` | Рекурсивный обход папки, чтение поддерживаемых расширений файлов |
+| `src/indexer/indexer.ts` | Координирует load→chunk→embed→store; хранит состояние в памяти; `restoreIndex()` перестраивает BM25 из ChromaDB при старте |
+| `src/indexer/loaders.ts` | Рекурсивный обход папки, чтение поддерживаемых расширений файлов, glob-фильтр (`**`, `*`, `?`, `{a,b}`) |
 | `src/indexer/chunker.ts` | `RecursiveCharacterTextSplitter` с учитывающим язык разбиением |
-| `src/retriever/vector.ts` | Клиент ChromaDB + OllamaEmbeddings; singleton-инстансы, батчи по 50 |
+| `src/retriever/vector.ts` | Клиент ChromaDB + OllamaEmbeddings; singleton-инстансы, батчи по 50; чтение всех чанков и metadata коллекции для восстановления |
 | `src/retriever/bm25.ts` | Класс `BM25Index` (MiniSearch, BM25+ k=1.5/b=0.75, Unicode-токенайзер); singleton `bm25` |
 | `src/retriever/hybrid.ts` | `hybridSearch()` — BM25 + vector параллельно, объединение через приватный `_rrfFusion()` (RRF_K=60) |
-| `src/rag/state.ts` | `Annotation.Root` — состояние LangGraph с 7 полями |
+| `src/rag/state.ts` | `Annotation.Root` — состояние LangGraph с 8 полями |
 | `src/rag/nodes.ts` | Фабрика `createNodes(llm, tracker?)` — 5 узлов RAG (rewriteQuery, retrieve, gradeChunks, generateAnswer, broadenQuery); отправляет MCP progress notifications |
 | `src/rag/graph.ts` | Сборка `StateGraph`; роутер `shouldContinue`; `createGraph(llm?, tracker?)` на каждый вызов |
 | `src/rag/prompts.ts` | Все промпты LLM: rewriteQuery, gradeChunk, generateAnswer, broadenQuery |
@@ -80,7 +82,7 @@ npm run test:index   # Живой тест индексации против р�
 
 ### Тесты
 
-Тесты живут в подпапках `__tests__/` рядом со своими модулями (конвенция Vitest). Только чистые модули — без внешних зависимостей. Запустите `npx vitest run`, чтобы увидеть текущие результаты.
+Тесты живут в подпапках `__tests__/` рядом со своими модулями (конвенция Vitest). Только чистые модули — без внешних зависимостей. E2e-тест протокола — `src/__tests__/server.e2e.test.ts` (`Client` + `InMemoryTransport`, доменный слой замокан). Запустите `npx vitest run`, чтобы увидеть текущие результаты.
 
 ## Навигация
 

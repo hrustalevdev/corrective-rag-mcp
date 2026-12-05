@@ -15,6 +15,7 @@ export async function handleIndexStatus(): Promise<{
           indexed_chunks: s.indexedChunks,
           last_indexed_at: s.lastIndexedAt,
           folder: s.folderPath,
+          glob: s.globPattern,
           ...(s.error ? { error: s.error } : {}),
         }),
       },

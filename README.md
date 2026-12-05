@@ -12,7 +12,7 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for system diagrams: request flow, RAG gr
 - [Ollama](https://ollama.com) (нативный, не Docker — см. ниже)
 - ChromaDB (через Docker или нативно)
 
-## Быстрый старт
+## Быстрый старт (локально)
 
 ```bash
 # 1. Установить зависимости
@@ -33,6 +33,28 @@ npm run dev
 ```
 
 > **Apple Silicon (M1/M2/M3):** используй нативный Ollama, не Docker. Ollama в Docker на Mac работает без Metal GPU — скорость эмбеддингов ~16× ниже (~384 vs ~6300 tok/s).
+
+## Быстрый старт (Docker Compose)
+
+```bash
+docker compose up --build
+```
+
+Одна команда поднимает три сервиса:
+
+| Сервис | Роль |
+|---|---|
+| `chromadb` | векторное хранилище, данные в volume `chroma_data` |
+| `ollama` | локальная LLM и эмбеддинги |
+| `ollama-models` | one-shot job: скачивает `bge-m3` и `llama3.1:8b` |
+| `app` | MCP-сервер (stdio), демо-документы смонтированы в `/app/sample_docs` |
+
+Первый запуск скачивает модели (несколько ГБ) и строит образ — это занимает время. На Apple Silicon Ollama внутри Docker работает на CPU: функционально всё верно, но индексация будет медленной. Для быстрой работы запусти нативный Ollama и используй его из контейнера:
+
+```bash
+docker compose up chromadb
+OLLAMA_BASE_URL=http://host.docker.internal:11434 npm run dev
+```
 
 ## Подключение к IDE
 
@@ -61,14 +83,18 @@ npm run dev
 }
 ```
 
+Готовый пример — [`mcp-config-example.json`](mcp-config-example.json) (VSCode Copilot / Claude Desktop).
+
 ## Инструменты MCP
 
 | Инструмент | Что делает | Статус |
 |-----------|-----------|--------|
-| `index_folder(folder_path)` | Индексирует все файлы в папке (.md, .txt, .py, .js, .ts, .json, .yaml) | ✅ |
+| `index_folder(folder_path, glob?)` | Индексирует файлы в папке (.md, .txt, .py, .js, .ts, .json, .yaml); `glob` фильтрует файлы (по умолчанию `**/*`) | ✅ |
 | `index_status()` | Возвращает статистику индекса: файлы, чанки, время последней индексации | ✅ |
 | `find_relevant_docs(query, top_k)` | Гибридный поиск BM25 + вектор + RRF, без генерации ответа | ✅ |
 | `ask_question(question)` | Полный Corrective RAG pipeline: rewrite → retrieve → grade → generate | ✅ |
+
+Индекс хранится в ChromaDB. При старте сервер восстанавливает in-memory BM25-индекс из ChromaDB, поэтому после перезапуска база знаний остаётся доступной. Если `glob` не находит ни одного поддерживаемого файла, `index_folder` возвращает ошибку и не затирает существующий индекс.
 
 ### Формат ответов
 
@@ -92,9 +118,11 @@ npm run dev
 }
 ```
 
+При ошибке внешних сервисов инструменты возвращают `isError: true` и JSON `{ "status": "error", "error": "..." }` вместо исключения.
+
 ## Демо-документы
 
-В `sample_docs/` — документация фэнтезийной игры (~750 чанков, 26 файлов): механики, классы, предметы, лор, исходный код игровых систем. Включает документы на русском языке для проверки поиска по кириллице.
+В `sample_docs/` — документация фэнтезийной игры (~750 чанков, 26 файлов, 534 КБ): механики, классы, предметы, лор, исходный код игровых систем. Включает документы на русском языке для проверки поиска по кириллице.
 
 ```bash
 # Проверочная сессия через MCP Inspector
@@ -105,6 +133,29 @@ npm run dev
 # → ask_question("What is Kedraxis?")           — ответ с источниками
 # → find_relevant_docs("dragon abilities", 5)   — список чанков без генерации
 ```
+
+## Проверочные факты
+
+Эти факты существуют только в `sample_docs/` и не встречаются в публичных источниках. По ним проверяется, что RAG читает именно эту базу знаний.
+
+| Факт | Значение | Источник |
+|---|---|---|
+| Порт внутреннего API | **51847** | `docs/game-design-document.md`, `docs/api-reference.md` |
+| Таймаут неактивной сессии | **1 847 секунд** (~30.8 мин) | `docs/game-design-document.md` |
+| Docking ID станции New Amora | **NASD-1847** | `docs/game-design-document.md` |
+| Лимит API-запросов | **1 337 запросов/мин** | `docs/api-reference.md` |
+| Длительность аудиозаписи в Resonance Beacon | **37 минут** на неизвестном языке | `config/quests-database.json` |
+| Передача Петры Солис | дата **2301-05-14**, резонанс **0.8847** | `config/items-database.json` |
+| Система и планета | **Kedraxis System**, колония **Kedraxis-7** | `config/world-config.yaml` |
+| Ability Kinetic Pulse (Void Warden) | **120** kinetic урона, **+3.7 VRE**, **18 м**, **1.8** выстр./с | `docs/abilities-reference.md` |
+
+Примеры вопросов агенту:
+
+- «На каком порту работает внутренний API Void Protocol?»
+- «Через сколько секунд истекает неактивная сессия и с чем связано это число?»
+- «Сколько минут аудио записано на Resonance Beacon и на каком языке?»
+- «Какие показатели резонанса зафиксировали сенсоры в передаче Петры Солис?»
+- «Сколько урона наносит Kinetic Pulse и сколько VRE он генерирует?»
 
 ## Конфигурация
 
@@ -125,8 +176,10 @@ npm run dev
 
 ```bash
 npm run test        # тесты (vitest watch)
-npx vitest run      # тесты одним прогоном (60 тестов)
+npx vitest run      # тесты одним прогоном (69 тестов)
 npm run check       # biome lint + format
 npm run build       # компиляция TypeScript
 npm run dev         # MCP Inspector
 ```
+
+CI (`.github/workflows/ci.yml`) выполняет Biome, `tsc`, тесты и сборку Docker-образа.

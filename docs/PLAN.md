@@ -25,7 +25,7 @@ MCP-сервер на Node.js/TypeScript, превращающий локаль�
 ```
 corrective-rag-mcp/
 ├── src/
-│   ├── index.ts              ← точка входа, запускает MCP-сервер
+│   ├── index.ts              ← точка входа; восстанавливает индекс из ChromaDB
 │   ├── server.ts             ← регистрирует 4 инструмента
 │   ├── config.ts             ← конфиг из переменных окружения
 │   ├── tools/
@@ -34,34 +34,39 @@ corrective-rag-mcp/
 │   │   ├── find-relevant.ts
 │   │   └── index-status.ts
 │   ├── indexer/
-│   │   ├── indexer.ts        ← координирует индексацию, хранит состояние
-│   │   ├── loaders.ts        ← загрузка файлов по расширению
-│   │   └── chunker.ts        ← разбиение текста/кода на чанки
+│   │   ├── indexer.ts        ← индексация, restoreIndex(), состояние
+│   │   ├── loaders.ts        ← загрузка файлов + glob-фильтр
+│   │   ├── chunker.ts        ← разбиение текста/кода на чанки
+│   │   └── __tests__/
 │   ├── retriever/
 │   │   ├── hybrid.ts         ← гибридный поиск + RRF fusion
 │   │   ├── bm25.ts           ← BM25-ретривер
-│   │   └── vector.ts         ← векторный ретривер (ChromaDB)
-│   └── rag/
-│       ├── state.ts          ← состояние LangGraph (Annotation.Root)
-│       ├── nodes.ts          ← узлы графа
-│       ├── graph.ts          ← сборка графа, экспортирует createGraph()
-│       └── prompts.ts        ← промпты (запросы на EN → ответ на языке пользователя)
-├── sample_docs/              ← демо-документы (фэнтези-игра)
-│   ├── docs/     ← .md файлы
-│   ├── notes/    ← .txt файлы
-│   ├── config/   ← .yaml, .json файлы
-│   └── src/      ← .js, .ts, .py файлы
+│   │   ├── vector.ts         ← ChromaDB + восстановление чанков
+│   │   └── __tests__/
+│   ├── rag/
+│   │   ├── state.ts          ← состояние LangGraph (8 полей)
+│   │   ├── nodes.ts          ← узлы графа
+│   │   ├── graph.ts          ← сборка графа, createGraph()
+│   │   ├── prompts.ts        ← промпты (EN → ответ на языке пользователя)
+│   │   └── __tests__/
+│   ├── progress/
+│   │   ├── tracker.ts        ← ProgressTracker
+│   │   └── __tests__/
+│   └── __tests__/
+│       └── server.e2e.test.ts ← e2e по протоколу MCP (InMemoryTransport)
+├── sample_docs/              ← демо-документы (26 файлов, 534 КБ)
+├── scripts/
+│   └── test-indexer.ts       ← живой тест индексации
 ├── docs/
 │   ├── PLAN.md               ← этот файл
 │   ├── TASK.md               ← исходное задание
-│   └── report/               ← сырой материал для REPORT.md
-│       ├── chromadb-1.0.0.md
-│       ├── model-selection.md
-│       └── multilingual-rag.md
-├── docker-compose.yml
+│   └── report/               ← технические заметки
+├── .github/workflows/ci.yml
 ├── Dockerfile
+├── .dockerignore
+├── docker-compose.yml        ← app + chromadb + ollama + pull моделей
 ├── .env.example
-├── mcp-config-example.json   ← пример конфига для VSCode Copilot
+├── mcp-config-example.json
 ├── README.md
 ├── ARCHITECTURE.md
 └── REPORT.md
@@ -361,22 +366,36 @@ tsx@^4.22.4  vitest@^4.1.9  @types/node@^26.0.0  typescript@^5.5.3
 
 ---
 
-### 🔲 Итерация 6: Docker + CI + Документация
+### ✅ Итерация 6: Docker + CI + функциональные фиксы + документация
 
-**Цель:** `docker compose up` запускает всё одной командой.
+**Цель:** `docker compose up` запускает всё одной командой; закрыть все критерии ТЗ.
 
-**Статус:** НЕ НАЧАТА
+**Статус:** ГОТОВО
 
-**Файлы к созданию:**
-- `Dockerfile`
-- `docker-compose.yml` — сервисы: app, chromadb, ollama
-- `.github/workflows/ci.yml` — lint + tests
-- `mcp-config-example.json` — конфиг подключения MCP для VSCode Copilot / Claude Desktop
+**Что было сделано:**
 
-**Уже существуют (обновить при необходимости):**
-- `README.md`, `ARCHITECTURE.md` — основная документация
-- `.env.example` — уже актуален
-- `REPORT.md` — сгенерировать из `docs/PLAN.md` + `docs/report/` как финальный артефакт
+- `Dockerfile` — multi-stage (build → runtime), `node:22-alpine`, non-root пользователь, только production-зависимости
+- `docker-compose.yml` — сервисы `chromadb` (1.0.0, volume), `ollama`, `ollama-models` (one-shot pull `bge-m3` + `llama3.1:8b`), `app` (stdio, `stdin_open`, `depends_on: service_completed_successfully`); `sample_docs` смонтированы read-only; `host.docker.internal` для нативного Ollama
+- `.dockerignore` — контекст сборки без node_modules/dist/docs
+- `.github/workflows/ci.yml` — `biome ci`, `tsc`, `vitest run`, `docker build`
+- **`restoreIndex()`** (`src/indexer/indexer.ts`) — при старте читает чанки из ChromaDB и перестраивает BM25; метаданные индексации (папка, glob, время) пишутся в metadata коллекции. ChromaDB — единственный источник истины
+- **glob-параметр** `index_folder` (`src/indexer/loaders.ts`) — минимальный матчер `**`, `*`, `?`, `{a,b}` без новой зависимости; 4 теста
+- **Защита от затирания индекса** — пустой результат glob или неверный путь возвращают ошибку; BM25 сбрасывается только если хранилище уже было очищено
+- **`chunksUsed`** в состоянии графа — `ask_question` больше не возвращает `chunks_used: 0` при fallback на все чанки
+- **Обработка ошибок** в `ask_question` и `find_relevant_docs` — `isError: true` + JSON с сообщением вместо исключения
+- **e2e-тест** (`src/__tests__/server.e2e.test.ts`) — `Client` + `InMemoryTransport`, проверка `listTools` и вызова всех 4 инструментов по протоколу MCP (доменный слой замокан, сеть не нужна)
+- `README.md` — Docker-раздел, раздел «Проверочные факты», актуальный счётчик тестов
+- `REPORT.md` — полный отчёт: история, проблемы/решения, примеры промптов, отклонения от ТЗ
+
+**Всего тестов:** 69 (8 файлов), `npx vitest run` — всё зелёное.
+
+**Контрольный срез 2026-12-05:** проверены реальные MCP-вызовы через stdio с локальной ChromaDB и удалённой Ollama на Windows 11 (`bge-m3`, `llama3.1:8b`). В отдельной тестовой коллекции проиндексированы 26 файлов / 767 чанков за ~151 с; после перезапуска индекс восстановлен, гибридный поиск и ответ на вопрос о порте API вернули проверочный факт **51847** с источником. Первый LLM-вызов занял ~137 с, последующая генерация — ~1 с. Полный Docker-стек и сборка Docker-образа в этой проверке не запускались.
+
+**Ключевые выводы:**
+- ChromaDB как источник истины + восстановление BM25 при старте дешевле (и надёжнее), чем персистентность BM25 на диск: одна база, нет рассинхронизации.
+- `InMemoryTransport` из MCP SDK позволяет тестировать протокол без сети и без запуска Ollama/Chroma — e2e остаётся быстрым и детерминированным.
+- `docker compose config` — обязательная проверка синтаксиса перед коммитом; `depends_on` с условиями требует Compose v2.
+- На Apple Silicon Ollama в Docker остаётся медленным (CPU); README объясняет, как подключить нативный Ollama из контейнера.
 
 ---
 
@@ -384,6 +403,12 @@ tsx@^4.22.4  vitest@^4.1.9  @types/node@^26.0.0  typescript@^5.5.3
 
 ### Почему ChromaDB — отдельный сервис (не in-process)
 В Python ChromaDB может работать embedded. В Node.js — только HTTP-клиент. Для Docker-развёртывания это чисто — ChromaDB как отдельный контейнер.
+
+### Почему BM25 перестраивается из ChromaDB при старте
+ChromaDB — персистентный источник истины, BM25 — производный in-memory индекс. Вместо сериализации MiniSearch на диск сервер при старте читает чанки из ChromaDB (`getAllChunks()`) и вызывает `bm25.update()`. Это исключает рассинхронизацию двух хранилищ и не требует отдельного volume. Метаданные индексации (папка, glob, время, количество файлов) сохраняются в metadata коллекции ChromaDB.
+
+### Glob-фильтр без новой зависимости
+`index_folder` принимает необязательный `glob`. Матчер в `loaders.ts` поддерживает `**`, `*`, `?` и `{a,b}` — этого достаточно для фильтрации файлов; тянуть `minimatch` ради 30 строк не стали. Покрыт 4 тестами в `loaders.test.ts`.
 
 ### Формат ответа `ask_question`
 ```json

@@ -30,6 +30,7 @@ const _state = (
   chunks: [] as HybridResult[],
   relevantChunks: [] as Array<{ content: string; source: string }>,
   answer: '',
+  chunksUsed: 0,
   retryCount: 0,
   sources: [] as string[],
   ...overrides,
@@ -103,6 +104,7 @@ describe('createNodes', () => {
       expect(prompt).toContain('fallback content');
       expect(result.answer).toBe('fallback answer');
       expect(result.sources).toContain('src.md');
+      expect(result.chunksUsed).toBe(1);
     });
   });
 
@@ -133,6 +135,7 @@ describe('createNodes with tracker', () => {
       chunks: [],
       relevantChunks: [],
       answer: '',
+      chunksUsed: 0,
       retryCount: 0,
       sources: [],
     });

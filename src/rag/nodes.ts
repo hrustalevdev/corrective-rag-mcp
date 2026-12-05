@@ -70,7 +70,7 @@ export function createNodes(llm: ChatOllama, tracker?: ProgressTracker) {
       prompts.generateAnswer(state.query, context),
     );
     tracker?.notifyRagStep(`Answer ready (${durationMs}ms, ~${tokensPerSec} tok/s)`);
-    return { answer: (result.content as string).trim(), sources };
+    return { answer: (result.content as string).trim(), sources, chunksUsed: chunksToUse.length };
   }
 
   async function broadenQuery(state: RagStateType): Promise<Partial<RagStateType>> {

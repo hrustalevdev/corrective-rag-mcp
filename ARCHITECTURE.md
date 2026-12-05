@@ -104,7 +104,26 @@ sequenceDiagram
     Ollama-->>Vec: embeddings[]
     Vec->>Chroma: upsert vectors
     Idx->>Idx: bm25.update(chunks)
+    Idx->>Chroma: setCollectionMetadata(folder, glob, time)
     Idx-->>Tool: { files, chunks, duration }
+```
+
+## Восстановление индекса при старте
+
+ChromaDB хранит векторы на диске, BM25 — в памяти. Чтобы после перезапуска сервер видел ранее проиндексированную базу, `src/index.ts` до подключения транспорта вызывает `restoreIndex()`.
+
+```mermaid
+flowchart TD
+    START([старт сервера]) --> RI["restoreIndex()"]
+    RI --> CNT{"ChromaDB:\ncount > 0?"}
+    CNT -->|нет| EMPTY["status = empty\n(пустая база)"]
+    CNT -->|да| GET["getAllChunks()\nпостранично из ChromaDB"]
+    GET --> UPD["bm25.update(chunks)"]
+    UPD --> META["status = ready\n+ metadata коллекции"]
+    META --> CONNECT["StdioServerTransport"]
+    EMPTY --> CONNECT
+    CNT -->|"ChromaDB недоступна"| SKIP["restore skipped\n(лог в stderr, сервер стартует)"]
+    SKIP --> CONNECT
 ```
 
 ## Форма состояния (LangGraph)
@@ -119,6 +138,7 @@ classDiagram
         +HybridResult[] chunks
         +RelevantChunk[] relevantChunks
         +string answer
+        +number chunksUsed
         +number retryCount
         +string[] sources
     }

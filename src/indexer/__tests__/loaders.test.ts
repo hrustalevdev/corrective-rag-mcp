@@ -86,4 +86,49 @@ describe('loadFilesFromFolder', () => {
     // instead just verify that one valid file still loads when mixed with others
     expect(loadFilesFromFolder(dir)).toHaveLength(1);
   });
+
+  it('filters files by a glob pattern', () => {
+    const dir = _tmpDir();
+    mkdirSync(join(dir, 'docs'));
+    mkdirSync(join(dir, 'notes'));
+    writeFileSync(join(dir, 'root.md'), '# Root');
+    writeFileSync(join(dir, 'docs', 'guide.md'), '# Guide');
+    writeFileSync(join(dir, 'notes', 'todo.txt'), 'todo');
+
+    const md = loadFilesFromFolder(dir, '**/*.md');
+    expect(md).toHaveLength(2);
+    expect(md.map((d) => d.metadata.source).every((s) => s.endsWith('.md'))).toBe(true);
+  });
+
+  it('restricts glob matches to a subdirectory', () => {
+    const dir = _tmpDir();
+    mkdirSync(join(dir, 'docs'));
+    writeFileSync(join(dir, 'root.md'), '# Root');
+    writeFileSync(join(dir, 'docs', 'guide.md'), '# Guide');
+
+    const docs = loadFilesFromFolder(dir, 'docs/**');
+    expect(docs).toHaveLength(1);
+    expect(docs[0].metadata.source).toContain('guide.md');
+  });
+
+  it('supports brace alternation in glob patterns', () => {
+    const dir = _tmpDir();
+    writeFileSync(join(dir, 'a.ts'), 'const a = 1;');
+    writeFileSync(join(dir, 'b.py'), 'a = 1');
+    writeFileSync(join(dir, 'c.md'), '# C');
+
+    const code = loadFilesFromFolder(dir, '**/*.{ts,py}');
+    expect(code).toHaveLength(2);
+  });
+
+  it('matches only root files with a single-star pattern', () => {
+    const dir = _tmpDir();
+    mkdirSync(join(dir, 'docs'));
+    writeFileSync(join(dir, 'root.md'), '# Root');
+    writeFileSync(join(dir, 'docs', 'nested.md'), '# Nested');
+
+    const docs = loadFilesFromFolder(dir, '*.md');
+    expect(docs).toHaveLength(1);
+    expect(docs[0].metadata.source).toContain('root.md');
+  });
 });

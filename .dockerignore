@@ -1,0 +1,15 @@
+node_modules
+dist
+.git
+.github
+.idea
+.claude
+.veai
+.superpowers
+docs
+sample_docs
+scripts
+coverage
+*.log
+.env
+.DS_Store

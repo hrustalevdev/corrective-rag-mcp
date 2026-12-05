@@ -26,6 +26,7 @@ const _state = (
   chunks: [],
   relevantChunks,
   answer: '',
+  chunksUsed: 0,
   retryCount,
   sources: [],
 });

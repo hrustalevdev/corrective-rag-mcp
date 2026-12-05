@@ -47,6 +47,59 @@ export async function addChunks(chunks: Chunk[], tracker?: ProgressTracker): Pro
   }
 }
 
+/** Reads every stored chunk back from ChromaDB (used to rebuild the in-memory BM25 index). */
+export async function getAllChunks(): Promise<Chunk[]> {
+  const collection = await _getCollection();
+  const pageSize = 500;
+  const chunks: Chunk[] = [];
+
+  for (let offset = 0; ; offset += pageSize) {
+    const page = await collection.get({
+      limit: pageSize,
+      offset,
+      include: ['documents', 'metadatas'],
+    });
+
+    const documents = page.documents ?? [];
+    if (documents.length === 0) break;
+
+    documents.forEach((document, i) => {
+      if (!document) return;
+      const metadata = (page.metadatas?.[i] ?? {}) as Record<string, string | number>;
+      chunks.push({
+        content: document,
+        metadata: {
+          source: String(metadata.source ?? ''),
+          extension: String(metadata.extension ?? ''),
+          chunkIndex: Number(metadata.chunkIndex ?? 0),
+        },
+      });
+    });
+
+    if (documents.length < pageSize) break;
+  }
+
+  return chunks;
+}
+
+export interface CollectionStats {
+  count: number;
+  metadata: Record<string, unknown>;
+}
+
+export async function getCollectionStats(): Promise<CollectionStats> {
+  const collection = await _getCollection();
+  const count = await collection.count();
+  return { count, metadata: { ...(collection.metadata ?? {}) } };
+}
+
+export async function setCollectionMetadata(
+  metadata: Record<string, string | number | boolean>,
+): Promise<void> {
+  const collection = await _getCollection();
+  await collection.modify({ metadata });
+}
+
 export interface VectorResult {
   content: string;
   metadata: Record<string, string | number>;

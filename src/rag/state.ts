@@ -26,6 +26,10 @@ export const RagState = Annotation.Root({
     reducer: (_current, update) => update,
     default: () => '',
   }),
+  chunksUsed: Annotation<number>({
+    reducer: (_current, update) => update,
+    default: () => 0,
+  }),
   retryCount: Annotation<number>({
     reducer: (_current, update) => update,
     default: () => 0,

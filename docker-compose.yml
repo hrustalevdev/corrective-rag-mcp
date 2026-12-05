@@ -1,0 +1,61 @@
+services:
+  chromadb:
+    image: chromadb/chroma:1.0.0
+    environment:
+      IS_PERSISTENT: "TRUE"
+      PERSIST_DIRECTORY: /data
+    volumes:
+      - chroma_data:/data
+    ports:
+      - "8000:8000"
+
+  ollama:
+    image: ollama/ollama:latest
+    volumes:
+      - ollama_data:/root/.ollama
+    ports:
+      - "11434:11434"
+
+  # One-shot job: waits for Ollama to accept connections, then pulls the
+  # embedding model and the LLM. Exits successfully once both are present.
+  ollama-models:
+    image: ollama/ollama:latest
+    depends_on:
+      - ollama
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        until OLLAMA_HOST=ollama:11434 ollama list >/dev/null 2>&1; do sleep 2; done;
+        OLLAMA_HOST=ollama:11434 ollama pull "${OLLAMA_EMBEDDING_MODEL:-bge-m3}";
+        OLLAMA_HOST=ollama:11434 ollama pull "${OLLAMA_MODEL:-llama3.1:8b}"
+    restart: "no"
+
+  app:
+    build: .
+    stdin_open: true
+    depends_on:
+      ollama-models:
+        condition: service_completed_successfully
+      chromadb:
+        condition: service_started
+    environment:
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.1:8b}
+      OLLAMA_EMBEDDING_MODEL: ${OLLAMA_EMBEDDING_MODEL:-bge-m3}
+      OLLAMA_TEMPERATURE: ${OLLAMA_TEMPERATURE:-0}
+      OLLAMA_NUM_CTX: ${OLLAMA_NUM_CTX:-8192}
+      OLLAMA_NUM_PREDICT: ${OLLAMA_NUM_PREDICT:-1024}
+      CHROMA_URL: http://chromadb:8000
+      CHROMA_COLLECTION: ${CHROMA_COLLECTION:-rag_documents}
+      MIN_RELEVANT_CHUNKS: ${MIN_RELEVANT_CHUNKS:-2}
+      MAX_RETRIEVE_RETRIES: ${MAX_RETRIEVE_RETRIES:-2}
+    extra_hosts:
+      # Allows the app container to reach a native Ollama running on the host.
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # Read-only access to the demo documents: index_folder("./sample_docs").
+      - ./sample_docs:/app/sample_docs:ro
+
+volumes:
+  chroma_data:
+  ollama_data:

@@ -49,9 +49,9 @@ if the question relates to it, ALWAYS use this tool before answering from your o
 ### Удачный пример — безусловное предписание
 
 ```
-Call this FIRST before answering any factual question — it returns indexed_chunks (0 = empty)
-and domain_summary (what topics are indexed). If indexed_chunks > 0, you MUST use ask_question
-to answer the question; do NOT rely on your own knowledge when a knowledge base is available.
+Call this FIRST before answering any factual question — it returns indexed_chunks (0 = empty).
+If indexed_chunks > 0, you MUST use ask_question to answer the question;
+do NOT rely on your own knowledge when a knowledge base is available.
 ```
 
 ## Ограничение: Claude Code vs агенты в IDE

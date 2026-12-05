@@ -1,17 +1,24 @@
 import type { ProgressTracker } from '../progress/tracker.js';
 import { bm25 } from '../retriever/bm25.js';
-import { addChunks, resetCollection } from '../retriever/vector.js';
+import {
+  addChunks,
+  getAllChunks,
+  getCollectionStats,
+  resetCollection,
+  setCollectionMetadata,
+} from '../retriever/vector.js';
 import { type Chunk, chunkDocument } from './chunker.js';
 import { loadFilesFromFolder } from './loaders.js';
 
 export type IndexStatus = 'empty' | 'indexing' | 'ready' | 'error';
 
-interface IndexerState {
+export interface IndexerState {
   status: IndexStatus;
   indexedFiles: number;
   indexedChunks: number;
   lastIndexedAt: string | null;
   folderPath: string | null;
+  globPattern: string | null;
   error?: string;
 }
 
@@ -21,17 +28,24 @@ const state: IndexerState = {
   indexedChunks: 0,
   lastIndexedAt: null,
   folderPath: null,
+  globPattern: null,
 };
 
 export async function indexFolder(
   folderPath: string,
   tracker?: ProgressTracker,
+  globPattern = '**/*',
 ): Promise<IndexerState> {
   state.status = 'indexing';
   state.error = undefined;
 
+  let storeTouched = false;
+
   try {
-    const docs = loadFilesFromFolder(folderPath);
+    const docs = loadFilesFromFolder(folderPath, globPattern);
+    if (docs.length === 0) {
+      throw new Error(`No supported files found in "${folderPath}" matching "${globPattern}"`);
+    }
 
     const allChunks: Chunk[] = [];
     for (const doc of docs) {
@@ -40,6 +54,7 @@ export async function indexFolder(
     }
 
     await resetCollection();
+    storeTouched = true;
     await addChunks(allChunks, tracker);
     bm25.update(allChunks);
     tracker?.onDone(allChunks.length);
@@ -48,19 +63,71 @@ export async function indexFolder(
     state.indexedChunks = allChunks.length;
     state.lastIndexedAt = new Date().toISOString();
     state.folderPath = folderPath;
+    state.globPattern = globPattern;
     state.status = 'ready';
+
+    await _persistIndexMetadata();
   } catch (err) {
     tracker?.onError(err);
     state.status = 'error';
     state.error = err instanceof Error ? err.message : String(err);
-    state.indexedFiles = 0;
-    state.indexedChunks = 0;
-    bm25.reset();
+    // Only drop the in-memory index if the persistent store was already reset;
+    // a bad path or glob must not destroy a previously indexed knowledge base.
+    if (storeTouched) {
+      state.indexedFiles = 0;
+      state.indexedChunks = 0;
+      bm25.reset();
+    }
   }
 
   return { ...state };
 }
 
+/**
+ * Rebuilds the in-memory BM25 index and status from ChromaDB after a restart.
+ * ChromaDB is the single source of truth: without this, a restarted server
+ * reports an empty index while the vectors are still on disk.
+ */
+export async function restoreIndex(): Promise<void> {
+  try {
+    const stats = await getCollectionStats();
+    if (stats.count === 0) return;
+
+    const chunks = await getAllChunks();
+    if (chunks.length === 0) return;
+
+    bm25.update(chunks);
+    state.indexedChunks = chunks.length;
+    state.indexedFiles = new Set(chunks.map((c) => c.metadata.source)).size;
+    state.lastIndexedAt = (stats.metadata.last_indexed_at as string | undefined) ?? null;
+    state.folderPath = (stats.metadata.folder as string | undefined) ?? null;
+    state.globPattern = (stats.metadata.glob_pattern as string | undefined) ?? null;
+    state.status = 'ready';
+
+    console.error(`[indexer] restored ${chunks.length} chunks from ChromaDB`);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`[indexer] restore skipped: ${message}`);
+  }
+}
+
 export function getStatus(): IndexerState {
   return { ...state };
+}
+
+// HELPERS
+
+async function _persistIndexMetadata(): Promise<void> {
+  try {
+    await setCollectionMetadata({
+      folder: state.folderPath ?? '',
+      glob_pattern: state.globPattern ?? '**/*',
+      last_indexed_at: state.lastIndexedAt ?? '',
+      indexed_files: state.indexedFiles,
+      indexed_chunks: state.indexedChunks,
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    console.error(`[indexer] failed to persist metadata: ${message}`);
+  }
 }

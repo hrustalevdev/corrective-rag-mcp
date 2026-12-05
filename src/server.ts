@@ -24,11 +24,18 @@ After indexing, documents become searchable via ask_question and find_relevant_d
           .string()
           .nonempty()
           .describe('Absolute or relative path to the folder to index'),
+        glob: z
+          .string()
+          .nonempty()
+          .default('**/*')
+          .describe(
+            'Optional glob pattern to select files relative to folder_path (e.g. "docs/**/*.md", "**/*.{ts,py}"). Defaults to all supported files.',
+          ),
       }),
     },
-    async ({ folder_path }, ctx) => {
+    async ({ folder_path, glob }, ctx) => {
       const tracker = new ProgressTracker(ctx);
-      return handleIndexFolder(folder_path, tracker);
+      return handleIndexFolder(folder_path, tracker, glob);
     },
   );
 
