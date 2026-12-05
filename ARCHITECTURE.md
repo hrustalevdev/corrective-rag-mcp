@@ -1,167 +1,216 @@
 # Архитектура
 
-Node.js/TypeScript MCP-сервер, реализующий пайплайн Corrective RAG. Предоставляет 4 инструмента MCP-клиентам (Claude, Copilot и др.) через stdio transport.
+MCP-сервер превращает локальную папку в базу знаний. Сервер работает через stdio; ChromaDB хранит документы и векторы, Ollama вычисляет эмбеддинги и ответы. Ollama может находиться на другом компьютере в локальной сети.
 
-Описания модулей и конвенции кода — в `CLAUDE.md`. Требования и конфигурация — в `README.md`.
+[AGENTS.md](AGENTS.md) содержит команды и правила для агентов, [CONTRIBUTING.md](CONTRIBUTING.md) — процесс разработки, [README.md](README.md) — быстрый старт и примеры инструментов. Учебная история и эксперименты сохранены в [REPORT.md](REPORT.md) и [docs/PLAN.md](docs/PLAN.md); они не заменяют эту справку о текущей системе.
 
-## Поток запросов
+## Стек
 
-Как запрос MCP-клиента маршрутизируется через слои сервера к доменным модулям и внешним сервисам.
+Диапазоны зависимостей приведены из `package.json`; точные версии установки фиксирует `package-lock.json`. Версия контейнера ChromaDB взята из `docker-compose.yml`.
+
+| Назначение | Технология / версия |
+|---|---|
+| Среда | Node.js `>=20`; образ приложения — `node:22-alpine` |
+| Язык и запуск исходников | TypeScript `^5.5.3`, tsx `^4.22.4` |
+| MCP и проверка входа | `@modelcontextprotocol/sdk` `^1.29.0`, Zod `^4.4.3` |
+| Граф | `@langchain/langgraph` `^1.4.6`, `@langchain/core` `^1.2.1` |
+| Модели и разбиение | `@langchain/ollama` `^1.3.0`, `@langchain/textsplitters` `^1.0.1` |
+| Векторное хранилище | Клиент `chromadb` `^3.4.3`, сервер `chromadb/chroma:1.0.0` |
+| Сервер моделей | Ollama по HTTP; в Compose образ `ollama/ollama:latest`, удалённая установка версией проекта не закреплена |
+| Лексический поиск | MiniSearch `^7.2.0`, BM25+ с Unicode-токенизацией |
+| Проверки | Vitest `^4.1.9`, Biome `^2.5.1` |
+| Ручная проверка MCP | Inspector `^0.22.0` в зависимостях разработки |
+| Типы Node.js | `@types/node` `^26.0.0` |
+| Модели в примере конфигурации | `llama3.1:8b` для LLM, `bge-m3` для эмбеддингов |
+
+## Структура каталогов
+
+```text
+src/
+  index.ts          запуск, восстановление индекса, stdio-транспорт
+  server.ts         регистрация четырёх инструментов и входных схем
+  config.ts         проверка переменных окружения
+  tools/            обработчики и формат MCP-ответов
+  indexer/          загрузка, разбиение, индексация и восстановление
+  retriever/        BM25, ChromaDB и объединение результатов
+  rag/              состояние, узлы, граф и промпты
+  progress/         измерения и уведомления о прогрессе
+  __tests__/        протокольные проверки с подменой доменного слоя
+sample_docs/        учебные документы с проверочными фактами
+scripts/            живая проверка индексации
+docs/               учебные материалы, технические заметки и ADR
+```
+
+Тесты отдельных модулей находятся в их каталогах `__tests__/`. Инфраструктуру задают `Dockerfile`, `docker-compose.yml`, `.dockerignore` и `.github/workflows/ci.yml`.
+
+## Ключевые модули
+
+| Модуль | Ответственность и дополнительные сведения |
+|---|---|
+| Запуск и MCP | `index.ts` восстанавливает индекс до подключения транспорта; `server.ts` регистрирует инструменты через `registerTool` |
+| Обработчики | `tools/` передают запросы доменному слою; ошибки поиска и генерации возвращают `isError: true` и JSON с пояснением |
+| Индексация | `indexer/` загружает, разбивает и заменяет базу; [локальные инструкции](src/indexer/AGENTS.md) описывают статусы, восстановление и границы сохранности данных |
+| Хранилище | `retriever/vector.ts` повторно использует клиент, коллекцию и модель эмбеддингов; передаёт готовые векторы в ChromaDB с `embeddingFunction: null` |
+| Поиск | `retriever/bm25.ts` содержит производный индекс в памяти; `hybrid.ts` объединяет его выдачу с векторной через RRF |
+| Граф RAG | `rag/` управляет поиском и генерацией; [локальные инструкции](src/rag/AGENTS.md) описывают повторные попытки, замену состояния и резервный контекст |
+| Прогресс | Один `ProgressTracker` на вызов инструмента; измерения идут в stderr, MCP-уведомления отправляются при наличии токена прогресса |
+
+## Ключевые паттерны
+
+### Поток запросов и зависимости
+
+Клиент вызывает инструменты через stdio; обработчики обращаются к доменным модулям, а те — к хранилищу и моделям.
 
 ```mermaid
 flowchart TD
-    Client["🖥️ MCP Client\n(Claude / Copilot)"] -->|"stdio JSON-RPC"| Index["src/index.ts\nStdioServerTransport"]
-    Index --> Server["src/server.ts\nregisterTool × 4"]
-
-    Server -->|"index_folder"| IF["src/tools/index-folder.ts"]
-    Server -->|"index_status"| IS["src/tools/index-status.ts"]
-    Server -->|"find_relevant_docs"| FR["src/tools/find-relevant.ts"]
-    Server -->|"ask_question"| AQ["src/tools/ask-question.ts"]
-
-    IF --> Indexer["src/indexer/indexer.ts"]
-    IS --> Indexer
-    FR --> Hybrid["src/retriever/hybrid.ts"]
-    AQ --> Graph["src/rag/graph.ts\ncreateGraph()"]
-
-    Indexer --> Loaders["src/indexer/loaders.ts"]
-    Indexer --> Chunker["src/indexer/chunker.ts"]
-    Indexer --> Vector["src/retriever/vector.ts"]
-
-    Hybrid --> BM25["src/retriever/bm25.ts\nMiniSearch BM25+"]
-    Hybrid --> Vector
-
-    Graph --> Nodes["src/rag/nodes.ts\ncreateNodes(llm, tracker?)"]
-    Nodes --> Hybrid
-    Nodes --> Ollama["🤖 Ollama\nLLM + embeddings"]
-    Vector --> ChromaDB["🗄️ ChromaDB\nвекторное хранилище"]
-    Vector --> Ollama
+    Client["MCP-клиент"] -->|"JSON-RPC через stdio"| Entry["Запуск и регистрация инструментов"]
+    subgraph App["MCP-сервер"]
+        Entry --> Tools["Обработчики инструментов"]
+        Tools --> Indexer["Индексация и состояние базы"]
+        Tools --> RAG["Граф вопросов и ответов"]
+        Tools --> Search["Гибридный поиск"]
+        RAG --> Search
+        Indexer --> Vector["Адаптер векторного хранилища"]
+        Indexer --> BM25["Лексический индекс в памяти"]
+        Search --> Vector
+        Search --> BM25
+    end
+    Vector --> Chroma["ChromaDB: чанки и векторы"]
+    Vector --> Ollama["Ollama: удалённые или локальные модели"]
+    RAG --> Ollama
 ```
 
-## Граф Corrective RAG
+Доменная логика не форматирует MCP-ответы; это обязанность `tools/`. stdout зарезервирован для транспорта, диагностика отправляется в stderr.
 
-Конечный автомат LangGraph внутри `ask_question`: узлы, условные переходы и логика роутинга повторных попыток.
+### Индексация и восстановление
 
-```mermaid
-flowchart TD
-    START([START]) --> RW["rewriteQuery\nLLM переформулирует запрос"]
-    RW --> RT["retrieve\nhybridSearch top-5"]
-    RT --> GR["gradeChunks\nLLM × N параллельно\nyes / no на каждый чанк"]
-    GR --> SC{"shouldContinue"}
-
-    SC -->|"enough ≥ MIN\nИЛИ retries исчерпаны"| GEN["generateAnswer\nLLM по релевантным чанкам\n(fallback: все чанки)"]
-    SC -->|"мало + retries остались"| BQ["broadenQuery\nLLM расширяет запрос\nretryCount++"]
-
-    BQ --> RT
-    GEN --> END([END])
-```
-
-**Логика роутинга (`shouldContinue`):**
-
-```mermaid
-flowchart LR
-    A{"relevantChunks.length\n≥ MIN_RELEVANT_CHUNKS?"} -->|да| GEN[generateAnswer]
-    A -->|нет| B{"retryCount\n≥ MAX_RETRIEVE_RETRIES?"}
-    B -->|да — лимит исчерпан| GEN
-    B -->|нет — можно повторить| BRO[broadenQuery]
-```
-
-## Гибридный поиск
-
-Как результаты BM25 и векторного поиска объединяются через RRF fusion в `hybridSearch()`.
-
-```mermaid
-flowchart LR
-    Q[query] --> BM25["BM25Index\nMiniSearch, Unicode-токенайзер\nBM25+ k=1.5 / b=0.75"]
-    Q --> VEC["ChromaDB\nOllamaEmbeddings\nbge-m3"]
-    BM25 -->|"top fetchK"| RRF["RRF Fusion\n1/(k+rank), k=60"]
-    VEC -->|"top fetchK"| RRF
-    RRF -->|"top K"| OUT[ранжированные чанки]
-```
-
-`fetchK = topK × 2` — каждый ретривер возвращает больше кандидатов, RRF выбирает лучшие.
-
-## Пайплайн индексации
-
-Последовательность операций во время `index_folder`: load → chunk → embed (батчами по 50) → store.
+Сначала документы загружаются и разбиваются, затем коллекция заменяется и заполняется батчами; при следующем запуске BM25 восстанавливается из сохранённых чанков.
 
 ```mermaid
 sequenceDiagram
-    participant Tool as index_folder
-    participant Idx as indexer.ts
-    participant Ldr as loaders.ts
-    participant Chk as chunker.ts
-    participant Vec as vector.ts
-    participant Ollama as Ollama
-    participant Chroma as ChromaDB
-
-    Tool->>Idx: indexFolder(path, tracker)
-    Idx->>Ldr: loadFolder(path)
-    Ldr-->>Idx: LoadedDoc[]
-    Idx->>Chk: chunkDocument(doc) × N
-    Chk-->>Idx: Chunk[]
-    Idx->>Vec: addChunks(chunks, tracker)
-    Vec->>Ollama: embedDocuments (batches of 50)
-    Ollama-->>Vec: embeddings[]
-    Vec->>Chroma: upsert vectors
-    Idx->>Idx: bm25.update(chunks)
-    Idx->>Chroma: setCollectionMetadata(folder, glob, time)
-    Idx-->>Tool: { files, chunks, duration }
+    participant Client as MCP-клиент
+    participant Indexer as Координатор индексации
+    participant Files as Загрузка и разбиение
+    participant Models as Ollama: эмбеддинги
+    participant Store as ChromaDB
+    participant BM25 as Лексический индекс
+    Client->>Indexer: Проиндексировать папку и glob
+    Indexer->>Files: Прочитать и разбить документы
+    Files-->>Indexer: Чанки с источниками
+    Indexer->>Store: Удалить и создать коллекцию
+    loop Батчи до 50 чанков
+        Indexer->>Models: Вычислить эмбеддинги
+        Models-->>Indexer: Векторы
+        Indexer->>Store: Добавить чанки и векторы через add
+    end
+    Indexer->>BM25: Заменить индекс в памяти
+    Indexer->>Store: Сохранить метаданные индексации
+    Indexer-->>Client: Статистика операции
+    Note over Indexer,Store: При следующем запуске сервера
+    Indexer->>Store: Прочитать статистику и все чанки
+    Store-->>Indexer: Сохранённые документы и метаданные
+    Indexer->>BM25: Восстановить индекс в памяти
 ```
 
-## Восстановление индекса при старте
+Разбиение использует размер 1000 символов и перекрытие 100; метаданные сохраняют абсолютный источник, расширение и номер чанка. Для Markdown, JS/TS и Python выбираются языковые разделители.
 
-ChromaDB хранит векторы на диске, BM25 — в памяти. Чтобы после перезапуска сервер видел ранее проиндексированную базу, `src/index.ts` до подключения транспорта вызывает `restoreIndex()`.
+ChromaDB — единственный постоянный источник данных. Ошибка восстановления логируется и не останавливает запуск MCP. Замена коллекции не атомарна; подробные условия ошибок находятся в [инструкциях индексера](src/indexer/AGENTS.md#особенности-работы), обоснование хранения — в [ADR о производном индексе](docs/decisions/2026-12-05-derived-search-index.md).
+
+### Поиск и ответы
+
+Два поисковых списка объединяются по позициям результатов, после чего граф оценивает найденные фрагменты и при необходимости расширяет запрос.
 
 ```mermaid
-flowchart TD
-    START([старт сервера]) --> RI["restoreIndex()"]
-    RI --> CNT{"ChromaDB:\ncount > 0?"}
-    CNT -->|нет| EMPTY["status = empty\n(пустая база)"]
-    CNT -->|да| GET["getAllChunks()\nпостранично из ChromaDB"]
-    GET --> UPD["bm25.update(chunks)"]
-    UPD --> META["status = ready\n+ metadata коллекции"]
-    META --> CONNECT["StdioServerTransport"]
-    EMPTY --> CONNECT
-    CNT -->|"ChromaDB недоступна"| SKIP["restore skipped\n(лог в stderr, сервер стартует)"]
-    SKIP --> CONNECT
+flowchart LR
+    Query["Поисковый запрос"] --> BM25["BM25: точные термины"]
+    Query --> Vector["Векторный поиск: смысл"]
+    BM25 --> Fusion["RRF: объединение рангов"]
+    Vector --> Fusion
+    Fusion --> Chunks["Лучшие чанки"]
 ```
 
-## Форма состояния (LangGraph)
+Каждый ретривер запрашивает `topK × 2` кандидатов, RRF суммирует `1 / (60 + позиция)`, где позиции начинаются с 1. Сейчас совпадения определяются по полному тексту чанка; одинаковый текст из разных источников объединяется с сохранением только первых метаданных. Ошибка векторного поиска прерывает весь гибридный поиск.
 
-Форма `RagState`, передаваемая между узлами графа; `RelevantChunk` и `HybridResult` — основные типы данных.
+Для `ask_question` граф переформулирует запрос на английский, получает до пяти чанков, оценивает их и выбирает генерацию либо расширение запроса. Исходный вопрос сохраняется для языка ответа. Точные переходы, лимит повторов и контекст генерации описаны в [инструкциях RAG](src/rag/AGENTS.md#особенности-работы); причины языкового выбора — в [ADR о мультиязычном поиске](docs/decisions/2026-12-05-multilingual-retrieval.md).
 
-```mermaid
-classDiagram
-    class RagState {
-        +string query
-        +string rewrittenQuery
-        +HybridResult[] chunks
-        +RelevantChunk[] relevantChunks
-        +string answer
-        +number chunksUsed
-        +number retryCount
-        +string[] sources
-    }
-    class RelevantChunk {
-        +string content
-        +string source
-    }
-    class HybridResult {
-        +string content
-        +Record~string~ metadata
-        +number score
-        +number rank
-    }
-    RagState --> RelevantChunk : relevantChunks
-    RagState --> HybridResult : chunks
-```
+## Алиасы путей и сборка
 
-## Обоснование решений
+В `tsconfig.json` нет `baseUrl` и `paths`: используются относительные импорты. Компилятор работает со строгими типами, целевой версией ES2022 и CommonJS; исходники из `src/` собираются в `dist/`. Текущее включение `src/` охватывает также файлы тестов.
 
-Подробные заметки о неочевидных решениях — в `docs/report/`:
+## Переменные окружения
 
-| Файл | Что описывает |
-|------|---------------|
-| [chromadb-1.0.0.md](docs/report/chromadb-1.0.0.md) | Два breaking changes в ChromaDB 1.0.0 (`path` → `host/port/ssl`, `embeddingFunction: null`) |
-| [model-selection.md](docs/report/model-selection.md) | Почему llama3.1:8b (3B-модели не справляются с gradeChunks), почему bge-m3 (мультиязычные эмбеддинги), почему numCtx критичен для RAG |
-| [multilingual-rag.md](docs/report/multilingual-rag.md) | Мультиязычные промпты (переформулировка на EN → ответ на языке пользователя), конвенции описаний инструментов для агента |
+Схема проверена по `src/config.ts`, примеры — по `.env.example`. «Обязательна» означает отсутствие значения по умолчанию в приложении; Compose отдельно задаёт собственные значения через подстановки. Конфигурация проверяется при импорте модуля.
+
+| Переменная | Требование / значение по умолчанию в коде | Пример из `.env.example` | Назначение |
+|---|---|---|---|
+| `OLLAMA_BASE_URL` | Обязательна, URL | `http://localhost:11434` | Адрес сервера моделей; может быть удалённым |
+| `OLLAMA_MODEL` | Обязательна | `llama3.1:8b` | Модель генерации и оценки чанков |
+| `OLLAMA_EMBEDDING_MODEL` | Обязательна | `bge-m3` | Модель эмбеддингов |
+| `OLLAMA_TEMPERATURE` | `0`, число от 0 до 2 | `0` | Температура генерации |
+| `OLLAMA_NUM_CTX` | `8192`, положительное целое | `8192` | Контекстное окно |
+| `OLLAMA_NUM_PREDICT` | `1024`, положительное целое | `1024` | Максимальная длина генерации |
+| `CHROMA_URL` | Обязательна, URL | `http://localhost:8000` | Адрес ChromaDB |
+| `CHROMA_COLLECTION` | Обязательна | `rag_documents` | Коллекция базы знаний |
+| `MIN_RELEVANT_CHUNKS` | Обязательна, положительное целое | `2` | Порог для перехода к генерации |
+| `MAX_RETRIEVE_RETRIES` | Обязательна, целое от 0 | `2` | Лимит расширений запроса |
+
+Для локальной разработки с удалённой Ollama меняется только её адрес; пример подключения находится в [CONTRIBUTING.md](CONTRIBUTING.md#локальная-разработка). Выбор моделей и последствия смены эмбеддингов описаны в [ADR о моделях](docs/decisions/2026-12-05-ollama-models.md).
+
+## Интерфейс MCP
+
+HTTP-маршрутов у приложения нет. MCP-клиент запускает stdio-процесс; порты Ollama и ChromaDB относятся к внешним сервисам.
+
+| Инструмент | Вход | Результат |
+|---|---|---|
+| `index_folder` | `folder_path`, необязательный `glob` | Замена базы и статистика индексации |
+| `index_status` | Без параметров | Состояние, счётчики, папка, glob и время |
+| `find_relevant_docs` | `query`, `top_k` от 1 до 20, по умолчанию 5 | Ранжированные чанки без генерации |
+| `ask_question` | `question` | Ответ, источники, число использованных чанков и повторов |
+
+Пользовательские примеры и проверочные факты находятся в [README.md](README.md#инструменты-mcp), пример настройки клиента — в [mcp-config-example.json](mcp-config-example.json).
+
+## Известные ограничения
+
+- Нет атомарной замены коллекции, отката и блокировки параллельной индексации; поиск во время записи может видеть несогласованные индексы.
+- Папка с поддерживаемыми, но пустыми файлами может стереть базу; проверяется число документов, а не полученных чанков.
+- При отсутствии релевантных чанков генератор всё равно получает исходную выдачу последнего поиска.
+- Перевод в английский помогает английским документам, но может снижать лексическую полноту поиска по русским; стемминга в BM25 нет.
+- Тесты роутера и отдельных узлов не покрывают полный проход графа; MCP-тесты используют транспорт в памяти и подменяют доменные модули.
+- В Compose готовность ChromaDB определяется запуском контейнера, а не проверкой здоровья; у приложения нет сетевого MCP-транспорта. Сценарий подключения IDE к контейнеру по stdio отдельно не оформлен.
+- Локальная схема поддерживает Node.js `>=20`, но типы установлены для Node.js 26, а CI и Docker используют Node.js 22; прохождение проверок на минимальной версии отдельно не гарантировано.
+
+## Правила диаграмм
+
+Схему предваряет предложение о её назначении; подписи пишутся по-русски, идентификаторы кода сопровождаются пояснениями. Зависимости и общие потоки показывай через `flowchart`, межпроцессные взаимодействия — через `sequenceDiagram`, состояния с переходами — через `stateDiagram-v2`. Для простых перечней используй таблицу или дерево. Цвет нужен только для смыслового выделения, а не оформления.
+
+## Архитектурные решения (ADR)
+
+ADR фиксирует выбор и последствия; технические заметки в `docs/report/` сохраняют материал экспериментов. Дата ADR ниже — дата фиксации существующего решения, а не утверждение о дате его первоначального принятия.
+
+| Файл | Решение |
+|---|---|
+| [ChromaDB и производный BM25](docs/decisions/2026-12-05-derived-search-index.md) | Почему хранение постоянно, а лексический индекс восстанавливается при старте |
+| [Модели Ollama](docs/decisions/2026-12-05-ollama-models.md) | Почему раздельно выбраны LLM и мультиязычные эмбеддинги |
+| [Мультиязычный поиск](docs/decisions/2026-12-05-multilingual-retrieval.md) | Почему язык поискового запроса отличается от языка ответа |
+
+Создавай ADR, если решение вводит неожиданное ограничение, имеет реальную альтернативу или влияет на несколько модулей. Для очевидных деталей реализации отдельная запись не нужна.
+
+### Формат ADR
+
+Файл: `docs/decisions/YYYY-MM-DD-краткая-тема.md`. Раздел «Контекст» называет затронутый модуль и ссылается на его инструкции или соответствующий раздел архитектуры.
+
+~~~markdown
+# ADR: Название решения
+
+**Дата:** YYYY-MM-DD
+**Статус:** Принято | Отклонено | Заменено
+
+## Контекст
+Проблема, затронутый модуль и рассмотренные альтернативы.
+
+## Решение
+Принятый выбор и границы его применения.
+
+## Последствия
+Преимущества, ограничения и обязательства при будущих изменениях.
+~~~

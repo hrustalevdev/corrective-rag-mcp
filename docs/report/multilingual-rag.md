@@ -15,12 +15,9 @@ generateAnswer: получает state.query (русский оригинал) �
 
 Промпты вынесены в отдельный файл `src/rag/prompts.ts`.
 
-## ~~domain_summary как сигнал для агента~~ (REVERTED in Iteration 5.5)
+## domain_summary как сигнал для агента — отменено в итерации 5.5
 
-> **This feature was removed.** After implementation it was found that a LLM call on every
-> indexing run was not justified — the agent does not use `domain_summary` to auto-launch RAG.
-> The module `src/indexer/summarizer.ts` was reverted. The description below is kept for
-> historical context only.
+> Функция удалена: дополнительный LLM-вызов на каждой индексации не оправдался. Модуль `src/indexer/summarizer.ts` отменён. Ниже сохранено историческое описание эксперимента.
 
 После индексации сэмплируем 15 случайных чанков (по 300 символов) и запрашиваем у LLM одно предложение о тематике базы. Результат хранится в состоянии индексера и возвращается в `index_status` как поле `domain_summary`.
 
@@ -54,14 +51,10 @@ If indexed_chunks > 0, you MUST use ask_question to answer the question;
 do NOT rely on your own knowledge when a knowledge base is available.
 ```
 
-## Ограничение: Claude Code vs агенты в IDE
+## Историческое наблюдение о MCP-клиентах
 
-В Claude Code MCP-инструменты работают в режиме «deferred» — в контекст загружаются только их имена, без описаний и схем. Агент видит `mcp__corrective-rag__ask_question`, но не знает, зачем и когда его вызывать.
+В использовавшейся конфигурации Claude Code инструменты загружались отложенно, и агенту не хватало описаний для выбора RAG. Тогда применялась отдельная инструкция клиента: сначала проверить состояние базы и использовать её для ответов по документам. В проверенных конфигурациях IDE описаний инструментов хватало.
 
-Для Claude Code нужна явная инструкция в `CLAUDE.md`:
-```markdown
-Before answering any factual question, call `mcp__corrective-rag__index_status` first.
-If `indexed_chunks > 0`, use `mcp__corrective-rag__ask_question` instead of answering from your own knowledge.
-```
+Это наблюдение конкретной учебной сессии, а не гарантия поведения текущих версий клиентов. Общие инструкции разработки теперь находятся в [AGENTS.md](../../AGENTS.md); этот эксперимент не задаёт всем агентам обязанность отвечать через учебную базу.
 
-Для сдачи (преподаватель проверяет через Copilot/Claude в IDE) это ограничение не критично — там descriptions работают штатно.
+Текущий выбор языка поиска закреплён в [ADR о мультиязычном поиске](../decisions/2026-12-05-multilingual-retrieval.md), устройство графа — в [архитектуре](../../ARCHITECTURE.md#поиск-и-ответы).

@@ -4,12 +4,12 @@ MCP-сервер, превращающий локальную папку с до
 
 ## Архитектура
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for system diagrams: request flow, RAG graph, hybrid search pipeline, indexing pipeline, and LangGraph state schema.
+[ARCHITECTURE.md](ARCHITECTURE.md) описывает стек, модули, потоки данных, конфигурацию и технические решения. Правила разработки — в [CONTRIBUTING.md](CONTRIBUTING.md), общие инструкции для агентов — в [AGENTS.md](AGENTS.md).
 
 ## Требования
 
 - Node.js 20+
-- [Ollama](https://ollama.com) (нативный, не Docker — см. ниже)
+- [Ollama](https://ollama.com) на этой или удалённой машине; для разработки на этом Mac используется удалённый сервер — см. [CONTRIBUTING.md](CONTRIBUTING.md#локальная-разработка)
 - ChromaDB (через Docker или нативно)
 
 ## Быстрый старт (локально)
@@ -18,13 +18,13 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for system diagrams: request flow, RAG gr
 # 1. Установить зависимости
 npm install
 
-# 2. Создать .env
+# 2. При первом запуске создать .env (существующий файл не перезаписывать)
 cp .env.example .env
 
 # 3. Запустить ChromaDB
-docker run -p 8000:8000 chromadb/chroma
+docker compose up -d chromadb
 
-# 4. Скачать модели Ollama
+# 4. На машине с Ollama скачать модели, если они ещё не установлены
 ollama pull llama3.1:8b
 ollama pull bge-m3
 
@@ -40,7 +40,7 @@ npm run dev
 docker compose up --build
 ```
 
-Одна команда поднимает три сервиса:
+В Compose описаны четыре сервиса, включая одноразовую загрузку моделей:
 
 | Сервис | Роль |
 |---|---|
@@ -49,12 +49,15 @@ docker compose up --build
 | `ollama-models` | one-shot job: скачивает `bge-m3` и `llama3.1:8b` |
 | `app` | MCP-сервер (stdio), демо-документы смонтированы в `/app/sample_docs` |
 
-Первый запуск скачивает модели (несколько ГБ) и строит образ — это занимает время. На Apple Silicon Ollama внутри Docker работает на CPU: функционально всё верно, но индексация будет медленной. Для быстрой работы запусти нативный Ollama и используй его из контейнера:
+Первый запуск скачивает модели (несколько ГБ) и строит образ — это занимает время. На Apple Silicon Ollama внутри Docker работает на CPU. Для разработки можно поднять только ChromaDB и запускать MCP-сервер локально, подключая нативную или удалённую Ollama:
 
 ```bash
-docker compose up chromadb
-OLLAMA_BASE_URL=http://host.docker.internal:11434 npm run dev
+docker compose up -d chromadb
+# Адрес нативной или удалённой Ollama задаётся в .env
+npm run dev
 ```
+
+Приложение использует stdio: `docker compose up` само по себе не предоставляет сетевой MCP-адрес. Ниже описано подключение IDE к локально собранному процессу.
 
 ## Подключение к IDE
 
@@ -159,20 +162,13 @@ npm run dev
 
 ## Конфигурация
 
-| Переменная | По умолчанию | Описание |
-|-----------|-------------|---------|
-| `OLLAMA_BASE_URL` | `http://localhost:11434` | URL Ollama |
-| `OLLAMA_MODEL` | `llama3.1:8b` | Модель для LLM-вызовов (рекомендуется ≥7B) |
-| `OLLAMA_EMBEDDING_MODEL` | `bge-m3` | Модель для эмбеддингов (мультиязычная) |
-| `OLLAMA_TEMPERATURE` | `0` | Температура LLM (0 = детерминированные ответы) |
-| `OLLAMA_NUM_CTX` | `8192` | Контекстное окно LLM (критично для RAG) |
-| `OLLAMA_NUM_PREDICT` | `1024` | Максимальная длина ответа в токенах |
-| `CHROMA_URL` | `http://localhost:8000` | URL ChromaDB |
-| `CHROMA_COLLECTION` | `rag_documents` | Название коллекции |
-| `MIN_RELEVANT_CHUNKS` | `2` | Минимум релевантных чанков для генерации |
-| `MAX_RETRIEVE_RETRIES` | `2` | Максимум попыток расширения запроса |
+Создай `.env` из `.env.example` и укажи адреса Ollama и ChromaDB. Для удалённой Ollama нужен `OLLAMA_BASE_URL=http://<адрес-сервера>:11434`; модели устанавливаются на сервере Ollama.
+
+Полная таблица переменных, проверки и реальные значения по умолчанию находятся в [ARCHITECTURE.md](ARCHITECTURE.md#переменные-окружения). Большинство переменных обязательны: примеры из `.env.example` не являются встроенными значениями по умолчанию.
 
 ## Разработка
+
+Порядок локальной работы, проверки, правила Git и документации — в [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```bash
 npm run test        # тесты (vitest watch)

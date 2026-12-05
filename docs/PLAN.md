@@ -1,114 +1,14 @@
-# Corrective RAG MCP — Живой план реализации
+# Corrective RAG MCP — история учебных итераций
 
-> **Для агентов:** читайте этот файл в начале каждой итерации. Он содержит полное состояние проекта, что уже сделано и что делать дальше. После завершения итерации — обновляйте этот файл.
+Этот файл сохраняет ход реализации, результаты проверок и отменённые эксперименты. Текущие инструкции не зависят от конкретного AI-агента:
 
----
+- [AGENTS.md](../AGENTS.md) — команды, правила работы и документация модулей.
+- [ARCHITECTURE.md](../ARCHITECTURE.md) — актуальные стек, структура, конфигурация и индекс решений.
+- [CONTRIBUTING.md](../CONTRIBUTING.md) — локальная разработка, проверки и Git-процесс.
+- [REPORT.md](../REPORT.md) — учебный отчёт с выводами и примерами промптов.
+- [TASK.md](TASK.md) — исходные требования задания.
 
-## Цель проекта
-
-MCP-сервер на Node.js/TypeScript, превращающий локальную папку с документами в базу знаний с поиском. Использует Corrective RAG (LangGraph) с локальной LLM через Ollama.
-
-## Технологический стек
-
-| Роль | Технология |
-|------|-----------|
-| MCP-сервер | `@modelcontextprotocol/sdk` (TypeScript SDK, stdio transport) |
-| Граф / оркестрация | `@langchain/langgraph` |
-| LLM (Ollama) | `@langchain/ollama` |
-| Векторное хранилище | клиент `chromadb` → сервис ChromaDB в Docker |
-| BM25 | `MiniSearch` (BM25+, Unicode-токенайзер) |
-| Тесты | `vitest` |
-| Docker | Dockerfile + docker-compose.yml (server + chromadb + ollama) |
-
-## Структура файлов (финальная)
-
-```
-corrective-rag-mcp/
-├── src/
-│   ├── index.ts              ← точка входа; восстанавливает индекс из ChromaDB
-│   ├── server.ts             ← регистрирует 4 инструмента
-│   ├── config.ts             ← конфиг из переменных окружения
-│   ├── tools/
-│   │   ├── index-folder.ts
-│   │   ├── ask-question.ts
-│   │   ├── find-relevant.ts
-│   │   └── index-status.ts
-│   ├── indexer/
-│   │   ├── indexer.ts        ← индексация, restoreIndex(), состояние
-│   │   ├── loaders.ts        ← загрузка файлов + glob-фильтр
-│   │   ├── chunker.ts        ← разбиение текста/кода на чанки
-│   │   └── __tests__/
-│   ├── retriever/
-│   │   ├── hybrid.ts         ← гибридный поиск + RRF fusion
-│   │   ├── bm25.ts           ← BM25-ретривер
-│   │   ├── vector.ts         ← ChromaDB + восстановление чанков
-│   │   └── __tests__/
-│   ├── rag/
-│   │   ├── state.ts          ← состояние LangGraph (8 полей)
-│   │   ├── nodes.ts          ← узлы графа
-│   │   ├── graph.ts          ← сборка графа, createGraph()
-│   │   ├── prompts.ts        ← промпты (EN → ответ на языке пользователя)
-│   │   └── __tests__/
-│   ├── progress/
-│   │   ├── tracker.ts        ← ProgressTracker
-│   │   └── __tests__/
-│   └── __tests__/
-│       └── server.e2e.test.ts ← e2e по протоколу MCP (InMemoryTransport)
-├── sample_docs/              ← демо-документы (26 файлов, 534 КБ)
-├── scripts/
-│   └── test-indexer.ts       ← живой тест индексации
-├── docs/
-│   ├── PLAN.md               ← этот файл
-│   ├── TASK.md               ← исходное задание
-│   └── report/               ← технические заметки
-├── .github/workflows/ci.yml
-├── Dockerfile
-├── .dockerignore
-├── docker-compose.yml        ← app + chromadb + ollama + pull моделей
-├── .env.example
-├── mcp-config-example.json
-├── README.md
-├── ARCHITECTURE.md
-└── REPORT.md
-```
-
-## 4 MCP-инструмента
-
-| Инструмент | Описание |
-|------|-------------|
-| `index_folder` | Сканирует папку, разбивает документы на чанки, создаёт эмбеддинги, сохраняет в ChromaDB |
-| `ask_question` | Запускает полный граф Corrective RAG (LangGraph), возвращает ответ + источники |
-| `find_relevant_docs` | Гибридный поиск BM25 + vector + RRF, возвращает чанки без генерации |
-| `index_status` | Статистика: количество файлов, чанков, время последней индексации |
-
-## Граф LangGraph (Corrective RAG)
-
-```
-Запрос пользователя
-  → rewrite_query (LLM переформулирует запрос)
-  → retrieve (BM25 + vector + RRF)
-  → grade_chunks (LLM оценивает каждый чанк: релевантен/нерелевантен)
-  → [достаточно релевантных] → generate_answer → ГОТОВО
-  → [мало релевантных, retry < 2] → broaden_query → retrieve → ...
-  → [retry >= 2] → generate_answer с тем, что есть → ГОТОВО
-```
-
-## Конфигурация (переменные окружения)
-
-```
-OLLAMA_BASE_URL=http://localhost:11434  (или http://ollama:11434 в Docker)
-OLLAMA_MODEL=llama3.1:8b               (рекомендуется ≥7B; 3B-модели не справляются с grading)
-OLLAMA_EMBEDDING_MODEL=bge-m3           (мультиязычная; nomic-embed-text не поддерживает кириллицу)
-OLLAMA_TEMPERATURE=0                    (детерминированные ответы)
-OLLAMA_NUM_CTX=8192                     (критично для RAG: дефолтные 2048 не вмещают 5 чанков + промпт)
-OLLAMA_NUM_PREDICT=1024                 (макс. длина ответа)
-CHROMA_URL=http://localhost:8000        (или http://chromadb:8000 в Docker)
-CHROMA_COLLECTION=rag_documents
-MIN_RELEVANT_CHUNKS=2
-MAX_RETRIEVE_RETRIES=2
-```
-
----
+Записи ниже описывают состояние на момент соответствующей итерации; текущие параметры нужно проверять по архитектурной справке и коду.
 
 ## Итерации
 
@@ -130,7 +30,7 @@ MAX_RETRIEVE_RETRIES=2
 - Обновлён `package.json`: скрипты `build/start/dev/test`, установлены зависимости
 - `tsconfig.json`: target ES2022, module commonjs, strict
 - `src/config.ts` — конфиг из env (Ollama URL/модель, Chroma URL, параметры RAG)
-- `src/server.ts` — McpServer с 4 инструментами через `registerTool` (v2 API), подробные описания на английском
+- `src/server.ts` — McpServer с 4 инструментами через `registerTool`, подробные описания на английском
 - `src/index.ts` — запуск через StdioServerTransport (без console.log в stdout)
 - `src/tools/index-folder.ts` — заглушка
 - `src/tools/ask-question.ts` — заглушка
@@ -145,7 +45,7 @@ tsx@^4.22.4  vitest@^4.1.9  @types/node@^26.0.0  typescript@^5.5.3
 ```
 
 **Ключевые выводы:**
-- MCP SDK v2: используйте `server.registerTool(name, { description, inputSchema: z.object({...}) }, callback)`. Метод `server.tool()` устарел и показывает предупреждение в Inspector.
+- Регистрация инструментов MCP: `server.registerTool(name, { description, inputSchema: z.object({...}) }, callback)`. Метод `server.tool()` показывал предупреждение в Inspector. Это смена метода регистрации, а не переход на SDK версии 2.
 - stdio transport: stdout строго для JSON-RPC. Любой `console.log` в stdout ломает протокол. Используйте только `console.error` для отладки (пишет в stderr, виден в Inspector).
 - MCP Inspector v0.22.0: хранит настройки соединения в localStorage браузера. При проблемах — очистить localStorage / открыть в режиме инкогнито. Запуск: `npm run dev` → открыть URL из вывода в браузере → Transport=STDIO, Command=tsx, Arguments=src/index.ts.
 - Имя сервера `rag-knowledge-base` (не `corrective-rag-mcp`) — описывает, что он делает, а не как реализован.
@@ -399,33 +299,14 @@ tsx@^4.22.4  vitest@^4.1.9  @types/node@^26.0.0  typescript@^5.5.3
 
 ---
 
-## Заметки по реализации
+### ✅ Итерация 7: Общая документация для агентов и разработчиков
 
-### Почему ChromaDB — отдельный сервис (не in-process)
-В Python ChromaDB может работать embedded. В Node.js — только HTTP-клиент. Для Docker-развёртывания это чисто — ChromaDB как отдельный контейнер.
+**Дата:** 2026-12-05.
 
-### Почему BM25 перестраивается из ChromaDB при старте
-ChromaDB — персистентный источник истины, BM25 — производный in-memory индекс. Вместо сериализации MiniSearch на диск сервер при старте читает чанки из ChromaDB (`getAllChunks()`) и вызывает `bm25.update()`. Это исключает рассинхронизацию двух хранилищ и не требует отдельного volume. Метаданные индексации (папка, glob, время, количество файлов) сохраняются в metadata коллекции ChromaDB.
+**Что сделано:** команды и общие правила перенесены из `CLAUDE.md` в корневой `AGENTS.md`; архитектурная справка дополнена описанием модулей и проверенной схемой конфигурации. Добавлены `CONTRIBUTING.md`, инструкции индексера и RAG, три ADR о хранении, моделях и языке поиска. Прежняя точка входа для конкретного агента удалена, ссылки обновлены. Учебные отчёты и технические заметки сохранены.
 
-### Glob-фильтр без новой зависимости
-`index_folder` принимает необязательный `glob`. Матчер в `loaders.ts` поддерживает `**`, `*`, `?` и `{a,b}` — этого достаточно для фильтрации файлов; тянуть `minimatch` ради 30 строк не стали. Покрыт 4 тестами в `loaders.test.ts`.
+**Границы:** изменяется только документация; код, зависимости, `.env`, коллекции и настройки моделей не меняются. Текущая справка больше не дублируется в начале этого исторического плана.
 
-### Формат ответа `ask_question`
-```json
-{
-  "answer": "Dragons can use ...",
-  "sources": ["sample_docs/docs/abilities-reference.md", "..."],
-  "chunks_used": 3,
-  "retries": 0
-}
-```
+**Проверка:** 93 локальные ссылки и якоря существуют, блоки кода закрыты; все 10 переменных в справке совпадают со схемой `src/config.ts`. Изменены только Markdown-файлы; автоматические тесты и живой RAG повторно не запускались. Mermaid-схемы сверены по тексту с кодом, отдельный рендерер не запускался.
 
-### Формат ответа `find_relevant_docs`
-```json
-{
-  "chunks": [
-    { "content": "...", "source": "file.md", "score": 0.87, "rank": 1 }
-  ],
-  "total": 5
-}
-```
+Обоснования реализации находятся в [индексе ADR](../ARCHITECTURE.md#архитектурные-решения-adr), примеры пользовательских ответов — в [README](../README.md#формат-ответов).
