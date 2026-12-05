@@ -220,3 +220,12 @@ MCP e2e использует `Client` и `InMemoryTransport` с подменой
 Отдельный полный audit вернул **17 dev-пакетов**: 5 moderate, 11 high, 1 critical; exit code 1. Critical относится к shell-quote. Остальные записи: @mcp-ui/client, @modelcontextprotocol/inspector, inspector-client, inspector-server, @vitest/mocker, brace-expansion, concurrently, glob, nanoid, postcss, shelljs, shx, source-map-js, vite, vitest и вложенный zod. Для части цепочки npm предлагает Inspector 2.13.0 как major-обновление относительно 0.22.0. Это отдельный объём работ, пользователь пока согласовал только production-исправления. Полный audit не объявляется успешным на основании чистого production-audit.
 
 Сырые JSON-отчёты этой локальной проверки сохранены во временных файлах `/private/tmp/corrective-rag-production-audit-after.json` и `/private/tmp/corrective-rag-full-audit-after.json`; они не входят в репозиторий. Таблицы выше сохраняют результат, если временные файлы будут удалены. Нового удалённого CI для этих правок ещё нет: они не опубликованы.
+
+
+### Удалённая проверка GitHub Actions
+
+По явному указанию пользователя создан коммит `6c511c5` и отправлен в origin/master. Push из shell остановился из-за отсутствия доступной авторизации; отправка через уже авторизованный WebStorm прошла. Настройки Git credentials не менялись.
+
+[Запуск #5](https://github.com/hrustalevdev/corrective-rag-mcp/actions/runs/47558506885) для `6c511c5` завершился **Success**: quality — 23 с, docker — 26 с. Таким образом, в GitHub прошли установка зависимостей, стиль, TypeScript-сборка, тесты и сборка Docker-образа. Источник результата — видимые статусы задач на странице запуска. Полный Docker Compose, живые модели и автоматический выбор инструмента агентом IDE этим workflow не проверяются.
+
+Падение прежней установки в удалённом CI больше не воспроизводится в этом запуске. Без старого полного лога нельзя доказать, что единственной причиной был корпоративный registry; одновременно проверялась согласованная конфигурация Node.js 24 и обновлённые actions.
