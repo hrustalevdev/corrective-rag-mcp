@@ -324,3 +324,19 @@ Assert-проверки всех строк завершились успешн�
 Факты о GPU-режиме сверены с официальной документацией: Ollama поддерживает ускорение в Docker на Linux и Windows через WSL 2 при наличии nvidia-container-toolkit ([FAQ Ollama](https://docs.ollama.com/faq#how-do-i-use-ollama-with-gpu-acceleration-in-docker)); Docker Desktop для Windows требует WSL 2, актуальный драйвер NVIDIA и обновлённое ядро WSL ([GPU support in Docker Desktop](https://docs.docker.com/desktop/features/gpu/)); Compose резервирует GPU через `deploy.resources.reservations.devices` с обязательным `capabilities: [gpu]` ([GPU access in Compose](https://docs.docker.com/compose/how-tos/gpu-support/)).
 
 Проверено только локально: `docker compose -f docker-compose.yml -f docker-compose.gpu.yml config --quiet` проходит; базовый и внешний наборы файлов также валидны. Запуск GPU-профиля, установка драйверов и загрузка моделей на Windows не проверялись. Инструкция покрывает P3 и проверки P4/P5; результаты нужно внести после фактического прогона.
+
+## Сквозные тесты графа — 2026-12-06
+
+Для P6 добавлен `src/rag/__tests__/graph-flow.test.ts`. Он вызывает `createGraph()` с подменёнными LLM и `hybridSearch` и проверяет собранный граф, а не отдельные узлы. Конфигурация в тесте зафиксирована как `minRelevantChunks: 2`, `maxRetrieveRetries: 2`.
+
+| Сценарий | Что доказано |
+|---|---|
+| Достаточно релевантных чанков | Один поиск, `retryCount` 0, два источника, `generateAnswer` получает исходный вопрос; `broadenQuery` не вызывается |
+| Расширение с успехом | Первая выдача даёт один релевантный чанк, после одного расширения вторая даёт два; поиск вызван дважды, чанк первой попытки не попадает в итоговый контекст |
+| Лимит повторов | Все чанки оценены `no`; поиск вызван трижды, ровно два расширения, затем генерация из последней выдачи: `chunksUsed` 1, источник последнего чанка |
+
+Подменяются только `llm.invoke` и `hybridSearch`; маршрутизация, условные переходы LangGraph, заменяющие редьюсеры состояния и резервный контекст выполняются реальным кодом. Проверки отдельных узлов и `shouldContinue` сохранены.
+
+`npx vitest run`: 73 теста в 9 файлах, все прошли. `npx tsc --noEmit` и `npx biome ci src` без замечаний. Живые Ollama, ChromaDB и Copilot не запускались.
+
+Границы: тест не оценивает качество реального grading и не подтверждает прохождение графа на живой модели; протокольные MCP-тесты по-прежнему подменяют граф целиком. Эти ограничения не отменяют покрытие логики цикла.
