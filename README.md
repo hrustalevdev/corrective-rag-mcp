@@ -245,7 +245,7 @@ npm run dev
 
 ```bash
 npm run test        # тесты (vitest watch)
-npx vitest run      # тесты одним прогоном (73 теста)
+npx vitest run      # тесты одним прогоном (76 тестов)
 npm run check       # biome lint + format
 npm run build       # компиляция TypeScript
 npm run dev         # MCP Inspector

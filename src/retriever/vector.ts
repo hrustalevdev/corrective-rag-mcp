@@ -5,6 +5,10 @@ import type { Chunk } from '../indexer/chunker.js';
 import type { ProgressTracker } from '../progress/tracker.js';
 
 const BATCH_SIZE = 50;
+// The LangChain caller retries 6 times by default (about 90 s against a dead
+// server), which exceeds the 60 s MCP client timeout. Two retries keep
+// transient failures covered while returning a tool error in seconds.
+const EMBEDDING_MAX_RETRIES = 2;
 
 let chromaClient: ChromaClient | null = null;
 let activeCollection: Collection | null = null;
@@ -147,6 +151,7 @@ function _getEmbedder(): OllamaEmbeddings {
     embedder = new OllamaEmbeddings({
       model: config.ollama.embeddingModel,
       baseUrl: config.ollama.baseUrl,
+      maxRetries: EMBEDDING_MAX_RETRIES,
     });
   }
 

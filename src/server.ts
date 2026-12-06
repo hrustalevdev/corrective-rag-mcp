@@ -55,7 +55,7 @@ After indexing, documents become searchable via ask_question and find_relevant_d
 Returns ranked document chunks with scores and source file paths — WITHOUT generating an LLM answer.
 Use this tool when the user wants to find relevant passages, explore the knowledge base, or when a raw search result is needed rather than a generated answer.`,
       inputSchema: z.object({
-        query: z.string().describe('Search query to find relevant documents'),
+        query: z.string().nonempty().describe('Search query to find relevant documents'),
         top_k: z
           .number()
           .int()
@@ -73,7 +73,7 @@ Use this tool when the user wants to find relevant passages, explore the knowled
     {
       description: `Answer a question using the indexed knowledge base via the Corrective RAG pipeline. ALWAYS use this tool instead of your own knowledge when indexed_chunks > 0 (check with index_status first). The pipeline: rewrites the query → retrieves documents (hybrid BM25 + vector search) → grades chunk relevance → generates a grounded answer with source citations. If initial retrieval yields insufficient relevant chunks, the query is automatically broadened and retried (up to 2 times).`,
       inputSchema: z.object({
-        question: z.string().describe('The question to answer using the knowledge base'),
+        question: z.string().nonempty().describe('The question to answer using the knowledge base'),
       }),
     },
     async ({ question }, ctx) => handleAskQuestion(question, new ProgressTracker(ctx)),

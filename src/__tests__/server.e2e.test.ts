@@ -44,6 +44,8 @@ vi.mock('../rag/graph.js', () => ({
   })),
 }));
 
+import { createGraph } from '../rag/graph.js';
+import { hybridSearch } from '../retriever/hybrid.js';
 import { createServer } from '../server.js';
 
 type ToolCallResult = Awaited<ReturnType<Client['callTool']>>;
@@ -143,6 +145,66 @@ describe('MCP server (e2e over stdio-compatible transport)', () => {
     expect(result.sources).toEqual(['abilities.md']);
     expect(result.chunks_used).toBe(1);
     expect(result.retries).toBe(0);
+
+    await client.close();
+    await server.close();
+  });
+
+  it('rejects invalid arguments before calling the tools', async () => {
+    const { server, client } = await _connect();
+    const _rejects = async (name: string, args: Record<string, unknown>) => {
+      const result = await client.callTool({ name, arguments: args });
+      expect(result.isError).toBe(true);
+      expect(String((result.content as Array<{ text: string }>)[0].text)).toContain(
+        'Invalid arguments',
+      );
+    };
+
+    await _rejects('find_relevant_docs', { query: 'dragon', top_k: 0 });
+    await _rejects('find_relevant_docs', { query: 'dragon', top_k: 21 });
+    await _rejects('find_relevant_docs', { query: '', top_k: 5 });
+    await _rejects('index_folder', { folder_path: '' });
+    await _rejects('ask_question', { question: '' });
+
+    await client.close();
+    await server.close();
+  });
+
+  it('returns an error result when the search backend fails', async () => {
+    vi.mocked(hybridSearch).mockRejectedValueOnce(new Error('fetch failed'));
+    const { server, client } = await _connect();
+
+    const result = _json(
+      await client.callTool({
+        name: 'find_relevant_docs',
+        arguments: { query: 'dragon fire', top_k: 5 },
+      }),
+    );
+
+    expect(result.status).toBe('error');
+    expect(String(result.error)).toContain('Search failed');
+
+    await client.close();
+    await server.close();
+  });
+
+  it('returns an error result when answer generation fails', async () => {
+    vi.mocked(createGraph).mockReturnValueOnce({
+      invoke: async () => {
+        throw new Error('fetch failed');
+      },
+    } as unknown as ReturnType<typeof createGraph>);
+    const { server, client } = await _connect();
+
+    const result = _json(
+      await client.callTool({
+        name: 'ask_question',
+        arguments: { question: 'What do dragons breathe?' },
+      }),
+    );
+
+    expect(result.status).toBe('error');
+    expect(String(result.error)).toContain('Failed to answer the question');
 
     await client.close();
     await server.close();
