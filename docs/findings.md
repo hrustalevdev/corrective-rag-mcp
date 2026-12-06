@@ -229,3 +229,27 @@ MCP e2e использует `Client` и `InMemoryTransport` с подменой
 [Запуск #5](https://github.com/hrustalevdev/corrective-rag-mcp/actions/runs/47558506885) для `6c511c5` завершился **Success**: quality — 23 с, docker — 26 с. Таким образом, в GitHub прошли установка зависимостей, стиль, TypeScript-сборка, тесты и сборка Docker-образа. Источник результата — видимые статусы задач на странице запуска. Полный Docker Compose, живые модели и автоматический выбор инструмента агентом IDE этим workflow не проверяются.
 
 Падение прежней установки в удалённом CI больше не воспроизводится в этом запуске. Без старого полного лога нельзя доказать, что единственной причиной был корпоративный registry; одновременно проверялась согласованная конфигурация Node.js 24 и обновлённые actions.
+
+## Исправление dev-зависимостей — 2026-12-06
+
+Перед обновлением свежий полный `npm audit --json` подтвердил 17 затронутых пакетов: 5 moderate, 11 high, 1 critical. По указанию пользователя обновлены Inspector 0.22.0 → 2.13.0 и Vitest 4.1.9 → 4.1.12; минимальные диапазоны в [package.json](../package.json) повышены до `^2.13.0` и `^4.1.12`. Транзитивные пакеты разрешены в [lock-файле](../package-lock.json); старые inspector-client/inspector-server, @mcp-ui/client и цепочка shell-quote удалены из дерева. `audit fix --force` и overrides не применялись. Прямые production-зависимости не менялись.
+
+Справка Context7 для Inspector 2.13.0 недоступна: сервис вернул ближайшую индексированную 2.16.0. Поэтому совместимость проверена на реально установленном 2.13.0: его package.json требует Node.js >=22.19.0; локальная Node.js 24.16.0 удовлетворяет требованию. Источники команд — `--web --help`, `--cli --help` и установленный launcher. [Руководство миграции](https://github.com/modelcontextprotocol/inspector/blob/2.16.0/docs/v1-to-v2-migration.md) использовалось как ориентир, а не доказательство поведения 2.13.0.
+
+| Проверка | Результат |
+|---|---|
+| `npm ci` с проверкой TLS | Чистая установка успешна, 260 пакетов |
+| `npm audit --json` с проверкой TLS | **0** во всех категориях, exit code 0; полный граф включает dev и production |
+| `npm run build` | Успешная TypeScript-сборка |
+| `npx vitest run` | 69 тестов в 8 файлах, все прошли |
+| `npx biome ci src` | 26 файлов без замечаний |
+| `npm run dev` | Inspector запустился, веб-страница ответила HTTP 200 и содержит приложение |
+| Inspector CLI `tools/list` | Возвращены index_folder, index_status, find_relevant_docs, ask_question |
+| Inspector CLI `tools/call` для index_status | Успешный ответ, без isError |
+| Docker `corrective-rag-mcp:dev-security-check` | Linux/arm64-образ собран, включая установку dev-пакетов и компиляцию |
+
+Для веб-проверки использованы свободные порты 6284–6286, временный MCP_STORAGE_DIR и хранение секретов в памяти; автоматическое открытие браузера отключено. Проверочный процесс остановлен. Существующий Inspector на другом порту не перезапускался. В CLI флаги клиента помещены перед `--`, команда сервера — после: `node_modules/.bin/inspector --cli --method tools/list -- node_modules/.bin/tsx --env-file=.env src/index.ts`. Проверки не изменяли индекс, не запускали инференс и не скачивали модели.
+
+Vitest сообщил предупреждение Vite о будущей смене загрузчика конфигурации: ESM-синтаксис в CommonJS-файле vitest.config.ts. Текущий запуск успешен; конфигурация приложения и тестов в этом security-срезе не менялась. Веб-проверка подтверждает запуск и выдачу HTML; ручной проход всех вкладок Inspector не выполнялся. Нового GitHub Actions для этих неопубликованных изменений ещё нет.
+
+Сырые результаты сохранены локально во временных файлах `/private/tmp/corrective-rag-dev-audit-before.json`, `/private/tmp/corrective-rag-dev-audit-after.json`, `/private/tmp/corrective-rag-inspector-tools.json`, `/private/tmp/corrective-rag-inspector-status.json`; они не включены в Git. Таблица сохраняет существенный результат независимо от срока жизни временных файлов.
