@@ -35,6 +35,8 @@ npm run dev
 
 ## Быстрый старт (Docker Compose)
 
+**На Mac** для интерактивной проверки используй [краткую инструкцию](docs/mac-check.md): нативная Ollama и внешний Compose. Полный Compose на Apple Silicon работает на CPU и подходит для проверки запуска, но индексация и ответы занимают заметно больше времени.
+
 | Режим | Где работают модели | Команда / конфиг MCP |
 |---|---|---|
 | Полный Compose | Ollama внутри контейнера; CPU по умолчанию | `docker compose up --build`; [mcp-config-example.json](mcp-config-example.json) |
