@@ -316,3 +316,11 @@ Assert-проверки всех строк завершились успешн�
 В `ollama-models` добавлен `set -e`, поэтому неудачный `pull` любой модели завершает задачу с ненулевым кодом. Логика проверена подменой `ollama` в `PATH`: сбой `bge-m3` — код 1, сбой `llama3.1:8b` — код 1, оба `pull` успешны — код 0. Полный Compose с реальной загрузкой моделей на этой машине не запускался: это остаётся P3.
 
 Проверки: `tsc --noEmit`, `biome ci src`, 70 тестов Vitest, `docker compose config` для полного и внешнего наборов файлов, сборка образа app и контейнерный вызов `initialize`. Автоматические тесты восстановления используют fake timers; живые вызовы Ollama и индексация не выполнялись.
+
+## Инструкция для Windows 11 — 2026-12-06
+
+Доступа к мощному ПК с Windows 11 нет, поэтому полный прогон не выполнялся. Подготовлена [инструкция](windows-11-full-check.md) для него и необязательный `docker-compose.gpu.yml` с резервированием устройств NVIDIA.
+
+Факты о GPU-режиме сверены с официальной документацией: Ollama поддерживает ускорение в Docker на Linux и Windows через WSL 2 при наличии nvidia-container-toolkit ([FAQ Ollama](https://docs.ollama.com/faq#how-do-i-use-ollama-with-gpu-acceleration-in-docker)); Docker Desktop для Windows требует WSL 2, актуальный драйвер NVIDIA и обновлённое ядро WSL ([GPU support in Docker Desktop](https://docs.docker.com/desktop/features/gpu/)); Compose резервирует GPU через `deploy.resources.reservations.devices` с обязательным `capabilities: [gpu]` ([GPU access in Compose](https://docs.docker.com/compose/how-tos/gpu-support/)).
+
+Проверено только локально: `docker compose -f docker-compose.yml -f docker-compose.gpu.yml config --quiet` проходит; базовый и внешний наборы файлов также валидны. Запуск GPU-профиля, установка драйверов и загрузка моделей на Windows не проверялись. Инструкция покрывает P3 и проверки P4/P5; результаты нужно внести после фактического прогона.

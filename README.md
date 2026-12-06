@@ -38,6 +38,7 @@ npm run dev
 | Режим | Где работают модели | Команда / конфиг MCP |
 |---|---|---|
 | Полный Compose | Ollama внутри контейнера; CPU по умолчанию | `docker compose up --build`; [mcp-config-example.json](mcp-config-example.json) |
+| Полный + NVIDIA GPU | Ollama внутри контейнера с GPU | `docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build`; [mcp-config-example.json](mcp-config-example.json) |
 | Mac / внешняя Ollama | Нативная Ollama на Mac либо готовый сервер в сети | Два Compose-файла, команда ниже; [mcp-config-external-example.json](mcp-config-external-example.json) |
 
 ### Сценарий 1: полный Compose
@@ -55,7 +56,9 @@ docker compose up --build
 | `ollama-models` | one-shot job: скачивает `bge-m3` и `llama3.1:8b` |
 | `app` | MCP-сервер (stdio), демо-документы смонтированы в `/app/sample_docs` |
 
-Первый запуск скачивает модели (несколько ГБ) и строит образ — это занимает время. Этот режим соответствует полному Docker-развёртыванию из задания. App стартует после успешного healthcheck ChromaDB (`/api/v2/heartbeat`) и завершения `ollama-models` с кодом 0; если любой `pull` не удался, задача завершается с ненулевым кодом и приложение не запускается с неполным набором моделей. Текущий Compose не запрашивает GPU: даже на Windows/Linux наличие видеокарты само по себе не включает ускорение контейнера. GPU-конфигурация и полный прогон на мощном ПК остаются отдельной проверкой. Если нативная Ollama уже занимает порт 11434, останови её перед запуском полного режима.
+Первый запуск скачивает модели (несколько ГБ) и строит образ — это занимает время. Этот режим соответствует полному Docker-развёртыванию из задания. App стартует после успешного healthcheck ChromaDB (`/api/v2/heartbeat`) и завершения `ollama-models` с кодом 0; если любой `pull` не удался, задача завершается с ненулевым кодом и приложение не запускается с неполным набором моделей. По умолчанию Compose не запрашивает GPU: даже на Windows/Linux наличие видеокарты само по себе не включает ускорение контейнера. Если нативная Ollama уже занимает порт 11434, останови её перед запуском полного режима.
+
+**Опционально: NVIDIA GPU.** На Windows 11 или Linux с актуальным драйвером NVIDIA и Docker Desktop на WSL 2 проверь `docker run --rm --gpus all nvidia/cuda:12.0-base nvidia-smi`, затем запусти `docker compose -f docker-compose.yml -f docker-compose.gpu.yml up --build`. Этот профиль только резервирует GPU для Ollama и не заменяет базовый прогон; MCP-клиент использует обычный [mcp-config-example.json](mcp-config-example.json), потому что app GPU не требует. Полная пошаговая инструкция приёмочного прогона на Windows 11 — [docs/windows-11-full-check.md](docs/windows-11-full-check.md).
 
 ### Сценарий 2: Mac с внешней Ollama
 

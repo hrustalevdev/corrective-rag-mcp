@@ -24,6 +24,8 @@ npm run dev
 
 Для проверки контейнерного приложения на Mac используй [сценарий внешней Ollama](README.md#сценарий-2-mac-с-внешней-ollama): основной Compose вместе с docker-compose.external.yml и соответствующий mcp-config-external-example.json. В .env должен быть адрес, доступный из контейнера; на том же Mac это host.docker.internal, для удалённого сервера — сетевой адрес. Проверки проводи в отдельной коллекции. Модели этим режимом не скачиваются.
 
+Полный режим с NVIDIA GPU запускается с docker-compose.gpu.yml только на Windows 11/Linux с Docker Desktop на WSL 2; на этой машине он не выполняется. Пошаговая проверка — [docs/windows-11-full-check.md](docs/windows-11-full-check.md).
+
 Для сдачи контейнерный конфиг [mcp-config-example.json](mcp-config-example.json) запускает app через `docker compose run --rm --no-deps -T`; образ и сервисы должны быть готовы заранее. [Инструкция Copilot](README.md#vscode-с-github-copilot-после-docker-compose) описывает установку конфига и подготовку индекса. Проверка MCP-протокола этой командой и самостоятельный выбор инструмента в чате Copilot — разные проверки; готовность к сдаче отслеживается в [progress](docs/progress.md#подготовка-к-оценке-и-сдаче).
 
 ## Проверки
