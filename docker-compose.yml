@@ -8,6 +8,18 @@ services:
       - chroma_data:/data
     ports:
       - "8000:8000"
+    healthcheck:
+      # The image has no curl or python; query the HTTP health endpoint with bash.
+      test:
+        - CMD-SHELL
+        - >-
+          bash -c 'exec 3<>/dev/tcp/127.0.0.1/8000;
+          printf "GET /api/v2/heartbeat HTTP/1.0\r\n\r\n" >&3;
+          head -n1 <&3 | grep -q "200 OK"'
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
 
   ollama:
     image: ollama/ollama:latest
@@ -17,7 +29,8 @@ services:
       - "11434:11434"
 
   # One-shot job: waits for Ollama to accept connections, then pulls the
-  # embedding model and the LLM. Exits successfully once both are present.
+  # embedding model and the LLM. Exits non-zero if either pull fails, so the
+  # app does not start against an incomplete model set.
   ollama-models:
     image: ollama/ollama:latest
     depends_on:
@@ -25,6 +38,7 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >
+        set -e;
         until OLLAMA_HOST=ollama:11434 ollama list >/dev/null 2>&1; do sleep 2; done;
         OLLAMA_HOST=ollama:11434 ollama pull "${OLLAMA_EMBEDDING_MODEL:-bge-m3}";
         OLLAMA_HOST=ollama:11434 ollama pull "${OLLAMA_MODEL:-llama3.1:8b}"
@@ -37,7 +51,7 @@ services:
       ollama-models:
         condition: service_completed_successfully
       chromadb:
-        condition: service_started
+        condition: service_healthy
     environment:
       OLLAMA_BASE_URL: http://ollama:11434
       OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.1:8b}

@@ -1,7 +1,7 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../../retriever/vector.js', () => ({
   resetCollection: vi.fn(async () => {}),
@@ -63,6 +63,17 @@ describe('indexFolder', () => {
 });
 
 describe('restoreIndex', () => {
+  beforeEach(() => {
+    vi.mocked(getCollectionStats).mockReset();
+    vi.mocked(getAllChunks).mockReset();
+    vi.mocked(getCollectionStats).mockResolvedValue({ count: 0, metadata: {} });
+    vi.mocked(getAllChunks).mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('rebuilds BM25 and status from ChromaDB', async () => {
     vi.mocked(getCollectionStats).mockResolvedValue({
       count: 2,
@@ -94,9 +105,35 @@ describe('restoreIndex', () => {
     expect(bm25.search('dragons', 5)[0].content).toBe('Dragons breathe fire.');
   });
 
-  it('keeps the server startable when ChromaDB is unavailable', async () => {
+  it('retries restore when ChromaDB is not ready yet', async () => {
+    vi.useFakeTimers();
+    vi.mocked(getCollectionStats)
+      .mockRejectedValueOnce(new Error('ECONNREFUSED'))
+      .mockResolvedValue({ count: 1, metadata: { folder: '/docs' } });
+    vi.mocked(getAllChunks).mockResolvedValue([
+      {
+        content: 'Wardens use kinetic pulses.',
+        metadata: { source: '/docs/b.md', extension: '.md', chunkIndex: 0 },
+      },
+    ]);
+
+    const restore = restoreIndex();
+    await vi.runAllTimersAsync();
+    await restore;
+
+    expect(getCollectionStats).toHaveBeenCalledTimes(2);
+    expect(getStatus().status).toBe('ready');
+    expect(getStatus().indexedChunks).toBe(1);
+  });
+
+  it('keeps the server startable when ChromaDB stays unavailable', async () => {
+    vi.useFakeTimers();
     vi.mocked(getCollectionStats).mockRejectedValue(new Error('ECONNREFUSED'));
 
-    await expect(restoreIndex()).resolves.toBeUndefined();
+    const restore = restoreIndex();
+    await vi.runAllTimersAsync();
+    await expect(restore).resolves.toBeUndefined();
+
+    expect(getCollectionStats).toHaveBeenCalledTimes(5);
   });
 });

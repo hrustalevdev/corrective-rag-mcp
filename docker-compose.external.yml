@@ -10,6 +10,6 @@ services:
   app:
     depends_on: !override
       chromadb:
-        condition: service_started
+        condition: service_healthy
     environment:
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:?Set OLLAMA_BASE_URL to an external Ollama reachable from the container}
