@@ -1,20 +1,19 @@
 {
   "mcpServers": {
     "rag-knowledge-base": {
-      "command": "node",
-      "args": ["/ABSOLUTE/PATH/TO/corrective-rag-mcp/dist/index.js"],
-      "env": {
-        "OLLAMA_BASE_URL": "http://localhost:11434",
-        "OLLAMA_MODEL": "llama3.1:8b",
-        "OLLAMA_EMBEDDING_MODEL": "bge-m3",
-        "OLLAMA_TEMPERATURE": "0",
-        "OLLAMA_NUM_CTX": "8192",
-        "OLLAMA_NUM_PREDICT": "1024",
-        "CHROMA_URL": "http://localhost:8000",
-        "CHROMA_COLLECTION": "rag_documents",
-        "MIN_RELEVANT_CHUNKS": "2",
-        "MAX_RETRIEVE_RETRIES": "2"
-      }
+      "type": "stdio",
+      "command": "docker",
+      "args": [
+        "compose",
+        "-f",
+        "/ABSOLUTE/PATH/TO/corrective-rag-mcp/docker-compose.yml",
+        "run",
+        "--rm",
+        "--no-deps",
+        "-T",
+        "app"
+      ],
+      "tools": ["*"]
     }
   }
 }

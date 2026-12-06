@@ -1,0 +1,21 @@
+{
+  "mcpServers": {
+    "rag-knowledge-base": {
+      "type": "stdio",
+      "command": "docker",
+      "args": [
+        "compose",
+        "-f",
+        "/ABSOLUTE/PATH/TO/corrective-rag-mcp/docker-compose.yml",
+        "-f",
+        "/ABSOLUTE/PATH/TO/corrective-rag-mcp/docker-compose.external.yml",
+        "run",
+        "--rm",
+        "--no-deps",
+        "-T",
+        "app"
+      ],
+      "tools": ["*"]
+    }
+  }
+}

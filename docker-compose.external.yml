@@ -1,0 +1,15 @@
+# Use after docker-compose.yml; requires Compose with !override support.
+# No bundled Ollama or model downloads in this mode.
+services:
+  ollama:
+    profiles: [bundled-ollama]
+
+  ollama-models:
+    profiles: [bundled-ollama]
+
+  app:
+    depends_on: !override
+      chromadb:
+        condition: service_started
+    environment:
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:?Set OLLAMA_BASE_URL to an external Ollama reachable from the container}
